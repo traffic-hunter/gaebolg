@@ -1,3 +1,10 @@
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/gaebolg-lockup-dark.svg">
+    <img src=".github/assets/gaebolg-lockup.svg" alt="Gaebolg" width="420">
+  </picture>
+</p>
+
 # Gaebolg
 
 Gaebolg is a lightweight message dispatch server for real-time STOMP messaging
