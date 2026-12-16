@@ -1,14 +1,36 @@
 package transport
 
-import "net"
+import (
+	"net"
+	"sync"
+)
 
 // Conn is one accepted connection.
 type Conn struct {
-	nc net.Conn
+	nc   net.Conn
+	high int
+	low  int
+
+	mu           sync.Mutex // guards the four fields below
+	pending      net.Buffers
+	pendingBytes int
+	writable     bool
+	closed       bool
+
+	wake      chan struct{} // one slot; wakes the write goroutine
+	done      chan struct{} // closed by Close
+	closeOnce sync.Once
 }
 
-func newConn(nc net.Conn) *Conn {
-	return &Conn{nc: nc}
+func newConn(nc net.Conn, high, low int) *Conn {
+	return &Conn{
+		nc:       nc,
+		high:     high,
+		low:      low,
+		writable: true,
+		wake:     make(chan struct{}, 1),
+		done:     make(chan struct{}),
+	}
 }
 
 // Read reads from the connection. Only the goroutine running Handler.Serve calls it.
@@ -16,11 +38,27 @@ func (c *Conn) Read(p []byte) (int, error) {
 	return c.nc.Read(p)
 }
 
-// Send writes b to the connection.
-// For now it writes directly; a send queue replaces this in the next step.
-func (c *Conn) Send(b []byte) error {
-	_, err := c.nc.Write(b)
-	return err
+// TrySend queues b for writing and returns at once.
+// It returns false without queueing when the connection is closed
+// or the queue is over the high watermark.
+func (c *Conn) TrySend(b ...[]byte) bool {
+	return c.enqueue(b, false)
+}
+
+// Send queues b for writing even when the queue is over the high watermark.
+// The caller must not modify b afterwards.
+func (c *Conn) Send(b ...[]byte) error {
+	if !c.enqueue(b, true) {
+		return net.ErrClosed
+	}
+	return nil
+}
+
+// Writable reports whether TrySend would accept data now.
+func (c *Conn) Writable() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.writable && !c.closed
 }
 
 // RemoteAddr returns the address of the peer.
@@ -28,7 +66,74 @@ func (c *Conn) RemoteAddr() net.Addr {
 	return c.nc.RemoteAddr()
 }
 
-// Close closes the connection.
+// Done is closed when the connection is closed.
+func (c *Conn) Done() <-chan struct{} {
+	return c.done
+}
+
+// Close closes the connection and drops what is still queued.
 func (c *Conn) Close() error {
-	return c.nc.Close()
+	var err error
+	c.closeOnce.Do(func() {
+		c.mu.Lock()
+		c.closed = true
+		c.mu.Unlock()
+
+		close(c.done)
+		err = c.nc.Close()
+	})
+	return err
+}
+
+func (c *Conn) enqueue(b [][]byte, force bool) bool {
+	c.mu.Lock()
+	if c.closed || (!force && !c.writable) {
+		c.mu.Unlock()
+		return false
+	}
+	for _, p := range b {
+		c.pending = append(c.pending, p)
+		c.pendingBytes += len(p)
+	}
+	if c.pendingBytes >= c.high {
+		c.writable = false
+	}
+	c.mu.Unlock()
+
+	// Leave one wake-up signal; if one is already waiting, that is enough.
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+	return true
+}
+
+func (c *Conn) writeLoop() {
+	for {
+		select {
+		case <-c.done:
+			return
+		case <-c.wake:
+		}
+
+		c.mu.Lock()
+		batch := c.pending
+		c.pending = nil
+		c.mu.Unlock()
+
+		// The socket write happens outside the lock, so senders never wait on a slow peer.
+		n, err := batch.WriteTo(c.nc)
+
+		c.mu.Lock()
+		c.pendingBytes -= int(n)
+		if !c.writable && c.pendingBytes <= c.low {
+			c.writable = true
+		}
+		c.mu.Unlock()
+
+		if err != nil {
+			c.Close()
+			return
+		}
+	}
 }

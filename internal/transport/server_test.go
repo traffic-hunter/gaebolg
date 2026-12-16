@@ -31,7 +31,7 @@ func TestEcho(t *testing.T) {
 	}
 	t.Cleanup(func() { ln.Close() })
 
-	srv := transport.NewServer(echoHandler{})
+	srv := transport.NewServer(echoHandler{}, transport.Options{})
 	go srv.Serve(ln)
 
 	conn, err := net.Dial("tcp", ln.Addr().String())
