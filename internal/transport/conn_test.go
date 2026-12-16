@@ -73,3 +73,93 @@ func TestTrySendRefusesWhenPeerDoesNotRead(t *testing.T) {
 		t.Fatal("conn did not become writable after the peer started reading")
 	}
 }
+
+// flushHandler queues size bytes, calls CloseAfterFlush,
+// and waits for the connection to close.
+type flushHandler struct {
+	size int
+}
+
+func (h flushHandler) Serve(ctx context.Context, c *transport.Conn) error {
+	if err := c.Send(make([]byte, h.size)); err != nil {
+		return err
+	}
+	c.CloseAfterFlush()
+	// Must be refused; if it is queued, the peer reads more than size bytes.
+	// Send, because TrySend would be refused by the watermark anyway.
+	c.Send([]byte("late"))
+
+	// Returning now would run the server's Close, which drops the queue.
+	<-c.Done()
+	return nil
+}
+
+func TestCloseAfterFlushDeliversQueuedBytes(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+
+	const size = 1 << 20
+	go transport.NewServer(flushHandler{size: size}, transport.Options{}).Serve(ln)
+
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	got, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != size {
+		t.Fatalf("read %d bytes, want %d", len(got), size)
+	}
+}
+
+// racingHandler calls TrySend while another goroutine calls CloseAfterFlush,
+// and reports how many one-byte sends were accepted.
+type racingHandler struct {
+	accepted chan int
+}
+
+func (h racingHandler) Serve(ctx context.Context, c *transport.Conn) error {
+	go c.CloseAfterFlush()
+
+	accepted := 0
+	for i := 0; i < 1000; i++ {
+		if c.TrySend([]byte{'x'}) {
+			accepted++
+		}
+	}
+	<-c.Done()
+	h.accepted <- accepted
+	return nil
+}
+
+func TestCloseAfterFlushDeliversWhatTrySendAccepted(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+
+	h := racingHandler{accepted: make(chan int, 1)}
+	go transport.NewServer(h, transport.Options{}).Serve(ln)
+
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+
+	got, err := io.ReadAll(conn)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if accepted := <-h.accepted; len(got) != accepted {
+		t.Fatalf("read %d bytes, but TrySend accepted %d", len(got), accepted)
+	}
+}

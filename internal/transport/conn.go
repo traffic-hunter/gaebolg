@@ -15,6 +15,7 @@ type Conn struct {
 	pending      net.Buffers
 	pendingBytes int
 	writable     bool
+	closing      bool
 	closed       bool
 
 	wake      chan struct{} // one slot; wakes the write goroutine
@@ -71,6 +72,19 @@ func (c *Conn) Done() <-chan struct{} {
 	return c.done
 }
 
+func (c *Conn) CloseAfterFlush() {
+	c.mu.Lock()
+
+	c.closing = true
+
+	c.mu.Unlock()
+
+	select {
+	case c.wake <- struct{}{}:
+	default:
+	}
+}
+
 // Close closes the connection and drops what is still queued.
 func (c *Conn) Close() error {
 	var err error
@@ -87,7 +101,7 @@ func (c *Conn) Close() error {
 
 func (c *Conn) enqueue(b [][]byte, force bool) bool {
 	c.mu.Lock()
-	if c.closed || (!force && !c.writable) {
+	if c.closing || c.closed || (!force && !c.writable) {
 		c.mu.Unlock()
 		return false
 	}
@@ -129,9 +143,10 @@ func (c *Conn) writeLoop() {
 		if !c.writable && c.pendingBytes <= c.low {
 			c.writable = true
 		}
+		flushed := c.closing && len(c.pending) == 0
 		c.mu.Unlock()
 
-		if err != nil {
+		if flushed || err != nil {
 			c.Close()
 			return
 		}
