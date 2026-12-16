@@ -1,20 +1,30 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 610 160" fill="none" role="img" aria-labelledby="title">
-  <title id="title">Gaebolg</title>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 630 140" fill="none" role="img" aria-labelledby="title-dark">
+  <title id="title-dark">Gaebolg</title>
+  <g transform="translate(10 10) scale(0.6)">
   <defs>
-    <clipPath id="gaebolg-cut-dark-cap"><rect width="474" height="60"/></clipPath>
-  </defs>
-  <g transform="translate(-236.90 -13.80) scale(0.8451)">
-  <defs>
-    <mask id="gaebolg-cut-dark" maskUnits="userSpaceOnUse" x="290" y="30" width="100" height="160">
-      <rect x="290" y="30" width="100" height="160" fill="#fff"/>
-      <path d="M340 40L332 116L340 182L348 116Z" fill="#000" stroke="#000" stroke-width="7" stroke-linejoin="round"/>
+    <mask id="gaebolg-weave-dark" maskUnits="userSpaceOnUse" x="0" y="0" width="200" height="200">
+      <rect width="200" height="200" fill="#fff"/>
+      <path d="M57.6 57.6A60 60 0 0 1 84.5 42" fill="none" stroke="#000" stroke-width="22"/>
     </mask>
   </defs>
-  <path mask="url(#gaebolg-cut-dark)" fill="#F2F4F5" d="M340 40L316 124L304 176L326 152L338 132L342 132L354 152L376 176L364 124Z"/>
-  <path fill="#FF6B35" d="M340 40L332 116L340 182L348 116Z"/>
+  <path fill="none" stroke="#EF3B4F" stroke-width="14" d="M114.5 158.2A60 60 0 1 1 143.2 141.7"/>
+  <g mask="url(#gaebolg-weave-dark)" fill="#EF3B4F">
+    <g transform="rotate(150 100 100)">
+      <path d="M95 88H105V190H95Z"/>
+      <path d="M100 185L106 192L100 199L94 192Z"/>
+      <path d="M100 2L116 58L124 92L108 80L106 90L94 90L92 80L76 92L84 58Z"/>
+    </g>
+  </g>
+  <path fill="none" stroke="#EF3B4F" stroke-width="14" d="M55.4 59.9A60 60 0 0 1 87.5 41.3"/>
+  <g fill="#EF3B4F">
+    <path d="M151 145L164 151L158 160L147 154Z"/>
+    <path d="M111 171L122 174L119 184L109 180Z"/>
+    <path d="M155 165L162 166L161 173L154 171Z"/>
+  </g>
   </g>
   <!-- Lettering drawn as strokes clipped to the cap height: no external font dependency. -->
-  <g transform="translate(116 50)">
-    <path clip-path="url(#gaebolg-cut-dark-cap)" stroke="#F2F4F5" stroke-width="9" stroke-miterlimit="10" d="M48.03 11.97A25.5 25.5 0 1 0 55.50 30H33M77 68L104 4L131 68M90 42H118M192 4.5H152.5V55.5H192M152.5 30H186M238 30A12.75 12.75 0 0 0 238 4.5H214.5V55.5H241A12.75 12.75 0 0 0 241 30H214.5M280.5 30A25.5 25.5 0 1 0 331.5 30A25.5 25.5 0 1 0 280.5 30ZM358.5 0V55.5H396M462.03 11.97A25.5 25.5 0 1 0 469.50 30H447"/>
+  <defs><clipPath id="gaebolg-cap-dark"><rect width="474" height="60"/></clipPath></defs>
+  <g transform="translate(146 40)">
+    <path clip-path="url(#gaebolg-cap-dark)" stroke="#F0F6FC" stroke-width="9" stroke-miterlimit="10" d="M48.03 11.97A25.5 25.5 0 1 0 55.50 30H33M77 68L104 4L131 68M90 42H118M192 4.5H152.5V55.5H192M152.5 30H186M238 30A12.75 12.75 0 0 0 238 4.5H214.5V55.5H241A12.75 12.75 0 0 0 241 30H214.5M280.5 30A25.5 25.5 0 1 0 331.5 30A25.5 25.5 0 1 0 280.5 30ZM358.5 0V55.5H396M462.03 11.97A25.5 25.5 0 1 0 469.50 30H447"/>
   </g>
 </svg>
