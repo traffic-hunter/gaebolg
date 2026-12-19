@@ -2,7 +2,7 @@ package transport
 
 import (
 	"context"
-	"log"
+	"log/slog"
 	"net"
 	"runtime/debug"
 	"sync"
@@ -10,8 +10,9 @@ import (
 
 // Options configures a Server. The zero value uses the defaults.
 type Options struct {
-	HighWatermark int // TrySend refuses above this many queued bytes (default 64 KiB)
-	LowWatermark  int // ...until the queue falls to this (default 32 KiB)
+	HighWatermark int          // TrySend refuses above this many queued bytes (default 64 KiB)
+	LowWatermark  int          // ...until the queue falls to this (default 32 KiB)
+	Logger        *slog.Logger // where the server logs (default slog.Default())
 }
 
 // Server accepts connections and serves each one with its Handler.
@@ -37,6 +38,9 @@ func NewServer(h Handler, opts Options) *Server {
 	}
 	if opts.LowWatermark == 0 {
 		opts.LowWatermark = 32 << 10
+	}
+	if opts.Logger == nil {
+		opts.Logger = slog.Default()
 	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{
@@ -145,7 +149,8 @@ func (s *Server) serveConn(c *Conn) {
 	defer func() {
 		// A panic that is not recovered ends the whole process, not just this goroutine.
 		if r := recover(); r != nil {
-			log.Printf("transport: panic serving %v: %v\n%s", c.RemoteAddr(), r, debug.Stack())
+			s.opts.Logger.Error("handler panicked; closing the connection",
+				"remote", c.RemoteAddr(), "panic", r, "stack", string(debug.Stack()))
 		}
 	}()
 

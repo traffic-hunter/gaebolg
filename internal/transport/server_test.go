@@ -5,9 +5,8 @@ import (
 	"bytes"
 	"context"
 	"io"
-	"log"
+	"log/slog"
 	"net"
-	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -78,7 +77,7 @@ func (panicHandler) Serve(ctx context.Context, c *transport.Conn) error {
 	}
 }
 
-// lockedBuffer is a bytes.Buffer that the log package and the test can share.
+// lockedBuffer is a bytes.Buffer that the server's logger and the test can share.
 type lockedBuffer struct {
 	mu  sync.Mutex
 	buf bytes.Buffer
@@ -98,8 +97,7 @@ func (b *lockedBuffer) String() string {
 
 func TestHandlerPanicClosesOnlyThatConnection(t *testing.T) {
 	var logged lockedBuffer
-	log.SetOutput(&logged)
-	t.Cleanup(func() { log.SetOutput(os.Stderr) })
+	logger := slog.New(slog.NewTextHandler(&logged, nil))
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -107,7 +105,7 @@ func TestHandlerPanicClosesOnlyThatConnection(t *testing.T) {
 	}
 	t.Cleanup(func() { ln.Close() })
 
-	srv := transport.NewServer(panicHandler{}, transport.Options{})
+	srv := transport.NewServer(panicHandler{}, transport.Options{Logger: logger})
 	go srv.Serve(ln)
 
 	bad, err := net.Dial("tcp", ln.Addr().String())
