@@ -1,0 +1,36 @@
+version: "2"
+
+linters:
+  # errcheck, govet, ineffassign, staticcheck and unused.
+  default: standard
+  enable:
+    - goheader
+  exclusions:
+    presets:
+      # Errors from Close and the like, which the caller can do nothing about.
+      - std-error-handling
+    rules:
+      # A test that drops an error fails on the next line anyway.
+      - path: _test\.go
+        linters:
+          - errcheck
+  settings:
+    goheader:
+      values:
+        regexp:
+          # Any year, so a file keeps the year it was written in.
+          COPYRIGHT_YEAR: 20\d\d
+      template: |-
+        Copyright {{ COPYRIGHT_YEAR }} traffic-hunter
+
+        Licensed under the Apache License, Version 2.0 (the "License");
+        you may not use this file except in compliance with the License.
+        You may obtain a copy of the License at
+
+            https://www.apache.org/licenses/LICENSE-2.0
+
+        Unless required by applicable law or agreed to in writing, software
+        distributed under the License is distributed on an "AS IS" BASIS,
+        WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+        See the License for the specific language governing permissions and
+        limitations under the License.

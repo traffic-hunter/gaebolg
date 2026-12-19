@@ -17,6 +17,7 @@ package transport
 import (
 	"context"
 	"crypto/tls"
+	"errors"
 	"log/slog"
 	"net"
 	"runtime/debug"
@@ -195,7 +196,10 @@ func (s *Server) serveConn(c *Conn) {
 	}
 	go c.writeLoop()
 
-	s.handler.Serve(s.ctx, c)
+	if err := s.handler.Serve(s.ctx, c); err != nil {
+		s.opts.Logger.Debug("handler returned an error; closing the connection",
+			"remote", c.RemoteAddr(), "err", err)
+	}
 }
 
 func (s *Server) setSocketOption(nc net.Conn) {
@@ -204,13 +208,18 @@ func (s *Server) setSocketOption(nc net.Conn) {
 		return
 	}
 
+	// errors.Join skips the nil ones, so err stays nil when every call worked.
+	var err error
 	if s.opts.WriteBuffer > 0 {
-		tc.SetWriteBuffer(s.opts.WriteBuffer)
+		err = errors.Join(err, tc.SetWriteBuffer(s.opts.WriteBuffer))
 	}
 	if s.opts.KeepAlivePeriod > 0 {
-		tc.SetKeepAlive(true)
-		tc.SetKeepAlivePeriod(s.opts.KeepAlivePeriod)
+		err = errors.Join(err, tc.SetKeepAlive(true), tc.SetKeepAlivePeriod(s.opts.KeepAlivePeriod))
 	} else if s.opts.KeepAlivePeriod < 0 {
-		tc.SetKeepAlive(false)
+		err = errors.Join(err, tc.SetKeepAlive(false))
+	}
+	if err != nil {
+		s.opts.Logger.Warn("could not set a socket option; serving the connection without it",
+			"remote", nc.RemoteAddr(), "err", err)
 	}
 }
