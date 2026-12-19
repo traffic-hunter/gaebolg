@@ -2,17 +2,23 @@ package transport
 
 import (
 	"context"
+	"crypto/tls"
 	"log/slog"
 	"net"
 	"runtime/debug"
 	"sync"
+	"time"
 )
 
 // Options configures a Server. The zero value uses the defaults.
 type Options struct {
-	HighWatermark int          // TrySend refuses above this many queued bytes (default 64 KiB)
-	LowWatermark  int          // ...until the queue falls to this (default 32 KiB)
-	Logger        *slog.Logger // where the server logs (default slog.Default())
+	HighWatermark    int           // TrySend refuses above this many queued bytes (default 64 KiB)
+	LowWatermark     int           // ...until the queue falls to this (default 32 KiB)
+	Logger           *slog.Logger  // where the server logs (default slog.Default())
+	TLSConfig        *tls.Config   // serves TLS when set (default plain TCP)
+	HandshakeTimeout time.Duration // limit for the TLS handshake (default 10s)
+	WriteBuffer      int           // socket send buffer in bytes (default: the OS default)
+	KeepAlivePeriod  time.Duration // TCP keep-alive period; negative turns it off (default: as the listener set it)
 }
 
 // Server accepts connections and serves each one with its Handler.
@@ -42,6 +48,9 @@ func NewServer(h Handler, opts Options) *Server {
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
 	}
+	if opts.HandshakeTimeout == 0 {
+		opts.HandshakeTimeout = 10 * time.Second
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{
 		handler: h,
@@ -68,6 +77,12 @@ func (s *Server) Serve(ln net.Listener) error {
 		nc, err := ln.Accept()
 		if err != nil {
 			return err
+		}
+
+		s.setSocketOption(nc)
+
+		if s.opts.TLSConfig != nil {
+			nc = tls.Server(nc, s.opts.TLSConfig)
 		}
 		c := newConn(nc, s.opts.HighWatermark, s.opts.LowWatermark)
 		if !s.add(c) {
@@ -154,7 +169,34 @@ func (s *Server) serveConn(c *Conn) {
 		}
 	}()
 
+	if tc, ok := c.nc.(*tls.Conn); ok {
+		ctx, cancel := context.WithTimeout(s.ctx, s.opts.HandshakeTimeout)
+		err := tc.HandshakeContext(ctx)
+		cancel()
+		if err != nil {
+			s.opts.Logger.Warn("TLS handshake failed; closing the connection",
+				"remote", c.RemoteAddr(), "err", err)
+			return
+		}
+	}
 	go c.writeLoop()
 
 	s.handler.Serve(s.ctx, c)
+}
+
+func (s *Server) setSocketOption(nc net.Conn) {
+	tc, ok := nc.(*net.TCPConn)
+	if !ok {
+		return
+	}
+
+	if s.opts.WriteBuffer > 0 {
+		tc.SetWriteBuffer(s.opts.WriteBuffer)
+	}
+	if s.opts.KeepAlivePeriod > 0 {
+		tc.SetKeepAlive(true)
+		tc.SetKeepAlivePeriod(s.opts.KeepAlivePeriod)
+	} else if s.opts.KeepAlivePeriod < 0 {
+		tc.SetKeepAlive(false)
+	}
 }
