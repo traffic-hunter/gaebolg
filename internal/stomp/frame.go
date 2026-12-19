@@ -1,0 +1,88 @@
+package stomp
+
+// Command names the kind of STOMP frame.
+type Command string
+
+const (
+	Stomp       Command = "STOMP"
+	Connect     Command = "CONNECT"
+	Connected   Command = "CONNECTED"
+	Send        Command = "SEND"
+	Subscribe   Command = "SUBSCRIBE"
+	Unsubscribe Command = "UNSUBSCRIBE"
+	Ack         Command = "ACK"
+	Nack        Command = "NACK"
+	Begin       Command = "BEGIN"
+	Abort       Command = "ABORT"
+	Commit      Command = "COMMIT"
+	Disconnect  Command = "DISCONNECT"
+	Message     Command = "MESSAGE"
+	Receipt     Command = "RECEIPT"
+	Error       Command = "ERROR"
+
+	// Heartbeat marks a heartbeat, which is a single line feed on the wire and not a real command.
+	Heartbeat Command = "HEARTBEAT"
+)
+
+// valid reports whether c is a command that a frame can carry on the wire.
+func (c Command) valid() bool {
+	switch c {
+	case Stomp, Connect, Connected, Send, Subscribe, Unsubscribe, Ack, Nack,
+		Begin, Abort, Commit, Disconnect, Message, Receipt, Error:
+		return true
+	}
+	return false
+}
+
+// Header is one header line of a frame.
+type Header struct {
+	Name  string
+	Value string
+}
+
+// Frame is one STOMP frame.
+type Frame struct {
+	Command Command
+	Headers []Header
+	Body    []byte
+}
+
+// Header returns the value of the first header called name. The second result tells a header
+// with an empty value from one that is not there.
+func (f Frame) Header(name string) (string, bool) {
+	for _, h := range f.Headers {
+		if h.Name == name {
+			return h.Value, true
+		}
+	}
+
+	return "", false
+}
+
+// AppendTo appends the wire form of f to dst and returns the extended slice.
+func (f Frame) AppendTo(dst []byte) []byte {
+	if f.Command == Heartbeat {
+		return append(dst, '\n')
+	}
+
+	dst = append(dst, f.Command...)
+	dst = append(dst, "\r\n"...)
+
+	escape := f.Command != Connect && f.Command != Connected
+	for _, h := range f.Headers {
+		dst = append(dst, h.Name...)
+		dst = append(dst, ':')
+
+		if escape {
+			dst = append(dst, escapeHeader(h.Value)...)
+		} else {
+			dst = append(dst, h.Value...)
+		}
+
+		dst = append(dst, "\r\n"...)
+	}
+
+	dst = append(dst, "\r\n"...)
+	dst = append(dst, f.Body...)
+	return append(dst, 0)
+}
