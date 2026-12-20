@@ -170,7 +170,7 @@ func parse(data []byte) (gaebolg.Config, error) {
 			return gaebolg.Config{}, err
 		}
 	}
-	if cfg.Logger, err = logger(&f.Log); err != nil {
+	if cfg.Logger, cfg.LogLevel, err = logger(&f.Log); err != nil {
 		return gaebolg.Config{}, err
 	}
 	return cfg, nil
@@ -220,23 +220,24 @@ func loadTLS(t *tlsFiles) (*tls.Config, error) {
 	return &tls.Config{Certificates: []tls.Certificate{cert}}, nil
 }
 
-// logger returns a logger to standard error with the level and format of l. The defaults
-// are info and text.
-func logger(l *logging) (*slog.Logger, error) {
-	var level slog.Level
+// logger returns a logger to standard error with the level and format of l, and the
+// LevelVar its level is read from, so the level can change while the server runs. The
+// defaults are info and text.
+func logger(l *logging) (*slog.Logger, *slog.LevelVar, error) {
+	level := new(slog.LevelVar)
 	if l.Level.Kind != 0 {
 		if err := level.UnmarshalText([]byte(l.Level.Value)); err != nil {
-			return nil, fmt.Errorf("line %d: log level %q is not debug, info, warn or error", l.Level.Line, l.Level.Value)
+			return nil, nil, fmt.Errorf("line %d: log level %q is not debug, info, warn or error", l.Level.Line, l.Level.Value)
 		}
 	}
 	opts := &slog.HandlerOptions{Level: level}
 
 	switch format := l.Format.Value; format {
 	case "", "text":
-		return slog.New(slog.NewTextHandler(os.Stderr, opts)), nil
+		return slog.New(slog.NewTextHandler(os.Stderr, opts)), level, nil
 	case "json":
-		return slog.New(slog.NewJSONHandler(os.Stderr, opts)), nil
+		return slog.New(slog.NewJSONHandler(os.Stderr, opts)), level, nil
 	default:
-		return nil, fmt.Errorf("line %d: log format %q is not text or json", l.Format.Line, format)
+		return nil, nil, fmt.Errorf("line %d: log format %q is not text or json", l.Format.Line, format)
 	}
 }
