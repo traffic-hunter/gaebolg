@@ -8,10 +8,8 @@
 # Gaebolg
 
 Gaebolg is a lightweight message dispatch server for real-time STOMP messaging
-over TCP and WebSocket, written in Go. It is the Go port of the
-[Titan](https://github.com/traffic-hunter/titan) server: an in-memory
-destination queue, fanout delivery, and local runtime monitoring, shipped as a
-single binary. Gaebolg uses an at-most-once delivery attempt model: each
+over TCP and WebSocket, written in Go: an in-memory destination queue, fanout
+delivery, and local runtime monitoring, shipped as a single binary. Gaebolg uses an at-most-once delivery attempt model: each
 accepted message gets one live delivery attempt per matching subscription,
 without durable retry or replay.
 
@@ -19,10 +17,8 @@ Use Gaebolg for notifications, chat-style messaging, telemetry fanout, and live
 interaction backends where messages can be handled in memory. Gaebolg is not an
 in-process event bus or a durable broker replacement.
 
-> **Work in progress:** Gaebolg is being ported from Titan. It accepts STOMP
-> connections but does not deliver messages yet.
-> There are no releases. Until the first release, use the
-> [Titan server](https://github.com/traffic-hunter/titan).
+> **Work in progress:** Gaebolg delivers STOMP messages over TCP and TLS.
+> WebSocket and a settings file are not done yet, and there are no releases.
 
 ## Why Gaebolg?
 
@@ -30,11 +26,10 @@ in-process event bus or a durable broker replacement.
 - **Many connections.** Each connection is served by goroutines on Go's
   network poller instead of a hand-written event loop, which keeps the
   per-connection cost low as the connection count grows.
-- **Existing clients keep working.** Gaebolg speaks the same STOMP as Titan, so
-  the Titan Java client and the Spring Boot client connect without changes.
-- **Any STOMP client.** Gaebolg uses standard STOMP headers and semantics, so
-  clients that are not Titan's work too.
-- **Go client.** A native Go client is planned alongside the Java clients.
+- **Any STOMP client.** Gaebolg uses standard STOMP 1.2 headers and semantics,
+  so existing STOMP clients, Java and Spring Boot ones included, connect without
+  changes.
+- **Go client.** A native Go client is planned.
 
 Choose Gaebolg when lightweight, in-memory STOMP dispatch is the goal. Choose a
 durable broker such as Kafka or RabbitMQ when persistence, replicated logs,
@@ -44,9 +39,8 @@ clustering, or guaranteed recovery across server restarts is required.
 
 - STOMP over TCP and WebSocket is the primary protocol surface.
 - Dispatch and fanout state is held in memory.
-- Compatibility with Titan's Java and Spring Boot clients is a goal of the
-  port: error codes, destination groups, receipts, and MESSAGE headers behave
-  as they do on the Titan server.
+- Error codes, destination groups, receipts, and MESSAGE headers are a wire
+  contract: once clients rely on them, they do not change.
 - Durable storage, clustering, and replicated delivery are not runtime
   guarantees.
 - Delivery uses an at-most-once attempt model. A SEND receipt confirms queue

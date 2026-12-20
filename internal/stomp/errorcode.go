@@ -16,14 +16,18 @@ package stomp
 
 import "strconv"
 
-// errorCode is a numbered reason for an ERROR frame. The numbers and texts are those of
-// Titan's StompErrorCode, so a client written for Titan reads them here as it does there.
+// errorCode is a numbered reason for an ERROR frame. Clients may read the number, so it
+// never changes once given.
 type errorCode struct {
 	number int
 	text   string
 }
 
 var (
+	// The reasons a destination queue refuses a message.
+	codeQueueFull       = errorCode{1000, "Queue full"}
+	codeMessageTooLarge = errorCode{1002, "Message too large"}
+
 	codeNotConnected         = errorCode{2000, "Not connected"}
 	codeAlreadyConnected     = errorCode{2001, "Already connected"}
 	codeUnsupportedVersion   = errorCode{2002, "Unsupported version"}
@@ -31,6 +35,18 @@ var (
 	codeAuthenticationFailed = errorCode{2004, "Authentication failed"}
 	codeFrameTooLarge        = errorCode{2100, "Frame too large"}
 	codeInvalidFrame         = errorCode{2101, "Invalid frame"}
+
+	codeInvalidSubscribe      = errorCode{3000, "Invalid SUBSCRIBE"}
+	codeTooManySubscriptions  = errorCode{3001, "Too many subscriptions"}
+	codeDuplicateSubscription = errorCode{3002, "Duplicate subscription"}
+	codeInvalidUnsubscribe    = errorCode{3100, "Invalid UNSUBSCRIBE"}
+	codeUnknownSubscription   = errorCode{3101, "Unknown subscription"}
+	codeInvalidSend           = errorCode{3200, "Invalid SEND"}
+	codeDispatchFailed        = errorCode{3201, "Dispatch failed"}
+	codeInvalidAck            = errorCode{3300, "Invalid ACK"}
+	codeInvalidTransaction    = errorCode{3301, "Invalid transaction"}
+	codeUnknownTransaction    = errorCode{3302, "Unknown transaction"}
+	codeDuplicateTransaction  = errorCode{3303, "Duplicate transaction"}
 )
 
 // frame returns the ERROR frame for e. Its message header holds the number and the text,

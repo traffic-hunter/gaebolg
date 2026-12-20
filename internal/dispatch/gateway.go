@@ -1,0 +1,201 @@
+// Copyright 2026 traffic-hunter
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package dispatch
+
+import (
+	"errors"
+	"sync"
+	"sync/atomic"
+)
+
+var (
+	// ErrQueueFull is returned when the queue of a destination holds too many bytes to take
+	// the message.
+	ErrQueueFull = errors.New("dispatch: queue full")
+	// ErrMessageTooLarge is returned for a message larger than a queue may ever hold.
+	ErrMessageTooLarge = errors.New("dispatch: message too large")
+	// ErrClosed is returned by a Gateway that is closed.
+	ErrClosed = errors.New("dispatch: gateway closed")
+)
+
+// Options configures a Gateway. The zero value uses the defaults.
+//
+// A queue counts the Body bytes of each message from Dispatch until every subscriber has
+// it. Once it is full, it refuses every message until it falls to ResumePendingBytes.
+type Options struct {
+	MaxPendingBytes    int // most bytes a queue holds (default: no limit)
+	ResumePendingBytes int // a full queue takes messages again at or below this (default 3/4 of MaxPendingBytes)
+}
+
+// Message is one message a client sent to a destination.
+type Message struct {
+	ID          string // names the message to every subscriber; dispatch does not read it
+	Group       string // destination group; empty means DefaultGroup
+	Destination string // where the message goes, such as /orders
+	ContentType string // type of Body; empty when the sender gave none
+	Body        []byte // nobody changes it once the message is dispatched
+}
+
+// Subscriber takes the messages of the subscriptions it holds.
+type Subscriber interface {
+	// Deliver hands m to the subscriber. It must not block: a subscriber that cannot take
+	// m now skips it and returns false. Every subscriber is given the same Body, which it
+	// must not change.
+	Deliver(m Message) bool
+}
+
+// route names the subscribers a message goes to: those of one destination in one group.
+type route struct {
+	group       string
+	destination string
+}
+
+// Gateway takes the messages clients send and hands each one to the queue of its
+// destination in its group. Its methods may be called from many goroutines at once.
+type Gateway struct {
+	opts   Options
+	mu     sync.Mutex
+	queues map[route]*queue // only routes that have subscribers
+	closed bool
+	wg     sync.WaitGroup // one count per queue goroutine, including those of queues Cancel closed
+}
+
+// Subscription is one subscriber's subscription to one destination.
+type Subscription struct {
+	g         *Gateway
+	q         *queue
+	r         route
+	s         Subscriber
+	cancelled atomic.Bool
+}
+
+// NewGateway returns a Gateway with no subscriptions. A MaxPendingBytes of 0 or less is no
+// limit, and a ResumePendingBytes not above 0 and below MaxPendingBytes is the default.
+func NewGateway(opts Options) *Gateway {
+	if opts.MaxPendingBytes <= 0 {
+		opts.MaxPendingBytes, opts.ResumePendingBytes = 0, 0
+	} else if opts.ResumePendingBytes <= 0 || opts.ResumePendingBytes >= opts.MaxPendingBytes {
+		// At least one byte below the limit, even for a tiny one.
+		opts.ResumePendingBytes = opts.MaxPendingBytes - max(1, opts.MaxPendingBytes/4)
+	}
+	return &Gateway{opts: opts, queues: make(map[route]*queue)}
+}
+
+// Subscribe has s given the messages dispatched to destination in group from now on. An
+// empty group is DefaultGroup.
+func (g *Gateway) Subscribe(group, destination string, s Subscriber) (*Subscription, error) {
+	r, err := newRoute(group, destination)
+	if err != nil {
+		return nil, err
+	}
+
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return nil, ErrClosed
+	}
+	q := g.queues[r]
+	if q == nil {
+		q = newQueue(g.opts.MaxPendingBytes, g.opts.ResumePendingBytes)
+		g.queues[r] = q
+		g.wg.Go(q.run)
+	}
+	sub := &Subscription{g: g, q: q, r: r, s: s}
+	q.add(sub)
+	return sub, nil
+}
+
+// Cancel ends the subscription. A Deliver that is running may finish, but none starts
+// after Cancel returns. The last subscription of a destination takes its queue with it,
+// along with the messages still in it. Calling Cancel again does nothing.
+func (sub *Subscription) Cancel() {
+	if !sub.cancelled.CompareAndSwap(false, true) {
+		return
+	}
+
+	g := sub.g
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed {
+		return // Close has closed the queue already
+	}
+	if sub.q.remove(sub) == 0 {
+		delete(g.queues, sub.r)
+		sub.q.close()
+	}
+}
+
+// Dispatch queues m for every subscriber of its destination in its group and returns
+// without waiting for them. A message nobody subscribed to is dropped, and a subscriber
+// that skips m does not stop the others. It returns ErrQueueFull or ErrMessageTooLarge
+// when m is over the limits in Options, ErrClosed after Close, and an error for an invalid
+// group or destination.
+func (g *Gateway) Dispatch(m Message) error {
+	r, err := newRoute(m.Group, m.Destination)
+	if err != nil {
+		return err
+	}
+	m.Group = r.group
+
+	if limit := g.opts.MaxPendingBytes; limit > 0 && len(m.Body) > limit {
+		return ErrMessageTooLarge
+	}
+
+	g.mu.Lock()
+	closed, q := g.closed, g.queues[r]
+	g.mu.Unlock()
+
+	if closed {
+		return ErrClosed
+	}
+	if q == nil {
+		return nil
+	}
+	return q.push(m)
+}
+
+// Close stops every queue and drops the messages still in them. It waits for each Deliver
+// that is running to return, so none runs once Close returns. After Close, Subscribe and
+// Dispatch return ErrClosed, and Cancel does nothing. Calling Close again does nothing.
+func (g *Gateway) Close() {
+	g.mu.Lock()
+	if g.closed {
+		g.mu.Unlock()
+		return
+	}
+	g.closed = true
+	queues := g.queues
+	g.queues = make(map[route]*queue)
+	g.mu.Unlock()
+
+	for _, q := range queues {
+		q.close()
+	}
+	// Outside g.mu, since a Deliver may itself call into the Gateway. No Subscribe adds to
+	// wg now that closed is set.
+	g.wg.Wait()
+}
+
+// newRoute checks a group and a destination and returns their route.
+func newRoute(group, destination string) (route, error) {
+	group, err := normalizeGroup(group)
+	if err != nil {
+		return route{}, err
+	}
+	if err := checkDestination(destination); err != nil {
+		return route{}, err
+	}
+	return route{group, destination}, nil
+}

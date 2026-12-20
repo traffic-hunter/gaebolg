@@ -45,9 +45,9 @@ before implementation begins.
 - Handle the errors you receive. `errcheck` fails the lint job on a dropped
   error outside `_test.go` files. Errors the caller can do nothing about, such
   as the one from `Close`, are exempt.
-- Gaebolg is the Go port of the Titan server, and Titan's Java and Spring Boot
-  clients must connect to it unchanged. When a change makes Gaebolg behave
-  differently from Titan on the wire, say so in the pull request.
+- Treat the wire behavior as a contract. Error codes, headers, and receipts
+  that clients rely on must not change. When a change makes Gaebolg behave
+  differently on the wire, say so in the pull request.
 
 ## Contribution Convention
 
@@ -61,7 +61,7 @@ Write commit messages as short imperative sentences.
 Do not use prefixes such as `feat:`, `fix:`, or `test:`.
 Good examples:
 
-- `Add a STOMP frame codec that follows Titan's decoder`
+- `Add a STOMP frame codec with a frame size limit`
 - `Shut the server down gracefully and recover from handler panics`
 - `Run golangci-lint with a license header check in CI`
 

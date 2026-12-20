@@ -22,6 +22,7 @@ import (
 	"net"
 	"time"
 
+	"github.com/traffic-hunter/gaebolg/internal/dispatch"
 	"github.com/traffic-hunter/gaebolg/internal/transport"
 )
 
@@ -32,8 +33,7 @@ const version = "1.2"
 // lets the connection close anyway.
 const closeWait = 5 * time.Second
 
-// Options configures a Handler. The zero value uses the defaults, which are Titan's except
-// for the server name.
+// Options configures a Handler. The zero value uses the defaults.
 type Options struct {
 	MaxFrameSize     int                               // largest frame a client may send, in bytes (default 1 MiB)
 	ConnectTimeout   time.Duration                     // time a client has to send CONNECT; negative turns the limit off (default 10s)
@@ -42,6 +42,8 @@ type Options struct {
 	ServerName       string                            // server header of the CONNECTED frame (default "gaebolg")
 	Authenticate     func(login, passcode string) bool // reports whether a client may connect (default: every client may)
 	Logger           *slog.Logger                      // where sessions log (default slog.Default())
+	Gateway          *dispatch.Gateway                 // where sessions subscribe (default: a Gateway of the Handler's own)
+	MaxSubscriptions int                               // most subscriptions a client may hold (default 1000)
 }
 
 // Handler serves each connection as a STOMP session. It is the transport.Handler of the
@@ -65,6 +67,12 @@ func NewHandler(opts Options) *Handler {
 	}
 	if opts.Logger == nil {
 		opts.Logger = slog.Default()
+	}
+	if opts.Gateway == nil {
+		opts.Gateway = dispatch.NewGateway(dispatch.Options{})
+	}
+	if opts.MaxSubscriptions == 0 {
+		opts.MaxSubscriptions = 1000
 	}
 	return &Handler{opts: opts}
 }
@@ -92,6 +100,7 @@ func (h *Handler) Serve(_ context.Context, c *transport.Conn) error {
 	}
 	s.log = h.opts.Logger.With("session", s.id, "remote", c.RemoteAddr())
 	defer s.ping.stop()
+	defer s.unsubscribeAll()
 
 	err := s.run()
 	if errors.Is(err, net.ErrClosed) {

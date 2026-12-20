@@ -2,8 +2,8 @@
 
 ## Supported Versions
 
-Gaebolg is being ported from Titan and has no releases yet. Until the first
-release, security fixes are applied to the `main` branch only. This section
+Gaebolg has no releases yet. Until the first release, security fixes are
+applied to the `main` branch only. This section
 will list the supported versions once releases exist.
 
 ## Reporting a Vulnerability
@@ -25,10 +25,7 @@ possible, and publish remediation guidance with the fix.
 
 Useful reports include vulnerabilities in the code that exists today: STOMP
 frame decoding, connection handling, and TLS handling. The scope grows with
-the port, and will cover WebSocket handling, authentication boundaries, and
+the project, and will cover WebSocket handling, authentication boundaries, and
 release artifacts when Gaebolg has them. Dependency vulnerabilities without a
 demonstrated effect on Gaebolg may be handled through routine dependency
 updates instead.
-
-A vulnerability in the Titan server belongs in the
-[Titan repository](https://github.com/traffic-hunter/titan/security/policy).

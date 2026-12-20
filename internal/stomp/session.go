@@ -39,6 +39,9 @@ type session struct {
 	closed       bool          // the session is over and the read loop must stop
 	receiveEvery time.Duration // how often the client must send something; zero means no check
 	ping         *pinger       // sends heartbeats to the client; nil when they are off
+
+	subs map[string]*subscription // by the id the client gave each one
+	txs  map[string]struct{}      // ids of the transactions begun and not yet ended
 }
 
 // run reads frames until the session ends. It returns nil when the session ended in a way
@@ -109,10 +112,18 @@ func (s *session) handle(f Frame) {
 	case Disconnect:
 		s.receipt(f)
 		s.close()
-	case Send, Subscribe, Unsubscribe, Ack, Nack, Begin, Commit, Abort:
-		// These need the dispatch package, which does not exist yet. An ERROR tells the
-		// client so; taking the frame in silence would look like a delivery.
-		s.reject(f, codeInvalidFrame, string(f.Command)+" is not supported yet.")
+	case Subscribe:
+		s.subscribe(f)
+	case Unsubscribe:
+		s.unsubscribe(f)
+	case Send:
+		s.handleSend(f)
+	case Ack, Nack:
+		s.ack(f)
+	case Begin:
+		s.begin(f)
+	case Commit, Abort:
+		s.endTransaction(f)
 	default:
 		s.reject(f, codeInvalidFrame, "A client cannot send "+string(f.Command)+".")
 	}

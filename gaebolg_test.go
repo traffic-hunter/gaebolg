@@ -259,11 +259,17 @@ func TestListenAndServeReportsABadAddress(t *testing.T) {
 
 func TestNewChecksConfig(t *testing.T) {
 	bad := map[string]Config{
-		"negative MaxFrameSize":          {MaxFrameSize: -1},
-		"HeartbeatSend under 1ms":        {HeartbeatSend: 500 * time.Microsecond},
-		"HeartbeatReceive under 1ms":     {HeartbeatReceive: time.Nanosecond},
-		"one bad field among good ones":  {Addr: ":0", MaxFrameSize: 1024, HeartbeatSend: time.Microsecond},
-		"negative MaxFrameSize with TLS": {TLSConfig: &tls.Config{}, MaxFrameSize: -64},
+		"negative MaxFrameSize":           {MaxFrameSize: -1},
+		"HeartbeatSend under 1ms":         {HeartbeatSend: 500 * time.Microsecond},
+		"HeartbeatReceive under 1ms":      {HeartbeatReceive: time.Nanosecond},
+		"one bad field among good ones":   {Addr: ":0", MaxFrameSize: 1024, HeartbeatSend: time.Microsecond},
+		"negative MaxFrameSize with TLS":  {TLSConfig: &tls.Config{}, MaxFrameSize: -64},
+		"negative MaxSubscriptions":       {MaxSubscriptions: -1},
+		"negative MaxPendingBytes":        {MaxPendingBytes: -1},
+		"negative ResumePendingBytes":     {MaxPendingBytes: 100, ResumePendingBytes: -1},
+		"ResumePendingBytes at the max":   {MaxPendingBytes: 100, ResumePendingBytes: 100},
+		"ResumePendingBytes over the max": {MaxPendingBytes: 100, ResumePendingBytes: 200},
+		"ResumePendingBytes with no max":  {ResumePendingBytes: 50},
 	}
 	for name, cfg := range bad {
 		if srv, err := New(cfg); err == nil {
@@ -276,6 +282,9 @@ func TestNewChecksConfig(t *testing.T) {
 		"everything turned off":    {ConnectTimeout: -1, HeartbeatSend: -1, HeartbeatReceive: -1},
 		"heartbeats at 1ms":        {HeartbeatSend: time.Millisecond, HeartbeatReceive: time.Millisecond},
 		"a small frame size limit": {MaxFrameSize: 1},
+		"a queue limit":            {MaxPendingBytes: 100},
+		"a queue limit and resume": {MaxPendingBytes: 100, ResumePendingBytes: 99},
+		"a subscription limit":     {MaxSubscriptions: 1},
 	}
 	for name, cfg := range good {
 		if _, err := New(cfg); err != nil {
