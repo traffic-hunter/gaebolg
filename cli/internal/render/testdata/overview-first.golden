@@ -1,0 +1,34 @@
+======================================================================================
+Gaebolg Monitor                                                         127.0.0.1:7777
+======================================================================================
+view=overview  at=10:02:03  queues=3
+
+-- Server ----------------------------------------------------------------------------
+  version      v0.3.0
+  uptime       1h02m03s
+  connections  3 open   10 accepted   7 closed
+  stomp        2 sessions   4 subscriptions
+  send queues  2.0KiB pending   1 not writable
+  heap         [##################......]  75.0% 6.0MiB / 8.0MiB
+  goroutines   42
+
+-- Messages --------------------------------------------------------------------------
+                      total   per second
+  received             1200            -
+  queued               1100            -
+  delivered            2100            -  one per subscriber
+  dropped                40            -  no subscriber
+  refused                60            -  30 full, 20 too large, 10 closing
+  skipped                 5            -  subscriber too slow
+
+-- Errors sent -----------------------------------------------------------------------
+  2000: 1   3200: 2
+
+-- Queues ----------------------------------------------------------------------------
+  GROUP      DESTINATION           SUBS  MSGS  PENDING    LIMIT  STATE PRESSURE
+  -----------------------------------------------------------------------------
+  default    /audit                   0  1.5K 700.0KiB   1.0MiB  open  [#####...]  68%
+  default    /orders/with/a/rathe~    2     3     900B     none  open  -
+  team-a     /prices                  1     9   1.1KiB    1000B  full  [########] 100%
+
+Ctrl+C to quit. --view overview|queues|runtime picks the view.
