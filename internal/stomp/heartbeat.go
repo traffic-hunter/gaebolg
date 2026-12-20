@@ -21,8 +21,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-
-	"github.com/traffic-hunter/gaebolg/internal/transport"
 )
 
 // maxHeartbeat is the longest interval a heart-beat header can ask for. Twice this value
@@ -86,7 +84,7 @@ type pinger struct {
 }
 
 // startPinger sends a heartbeat to c every interval until stop is called.
-func startPinger(c *transport.Conn, every time.Duration) *pinger {
+func startPinger(c Conn, every time.Duration) *pinger {
 	p := &pinger{}
 
 	// The timer can fire before AfterFunc returns, so the field is set under the lock that

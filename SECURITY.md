@@ -24,8 +24,8 @@ possible, and publish remediation guidance with the fix.
 ## Scope
 
 Useful reports include vulnerabilities in the code that exists today: STOMP
-frame decoding, connection handling, and TLS handling. The scope grows with
-the project, and will cover WebSocket handling, authentication boundaries, and
-release artifacts when Gaebolg has them. Dependency vulnerabilities without a
+frame decoding, connection handling, TLS handling, and the WebSocket upgrade
+and framing. The scope grows with the project, and will cover authentication
+boundaries and release artifacts when Gaebolg has them. Dependency vulnerabilities without a
 demonstrated effect on Gaebolg may be handled through routine dependency
 updates instead.

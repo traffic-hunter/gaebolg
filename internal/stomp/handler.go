@@ -18,6 +18,7 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
+	"io"
 	"log/slog"
 	"net"
 	"time"
@@ -45,6 +46,20 @@ type Options struct {
 	Gateway          *dispatch.Gateway                 // where sessions subscribe (default: a Gateway of the Handler's own)
 	MaxSubscriptions int                               // most subscriptions a client may hold (default 1000)
 }
+
+// Conn is a connection a session runs on: a *transport.Conn, or a WebSocket connection
+// that has the same methods.
+type Conn interface {
+	io.Reader
+	Send(b ...[]byte) error
+	TrySend(b ...[]byte) bool
+	CloseAfterFlush()
+	Done() <-chan struct{}
+	SetReadDeadline(t time.Time) error
+	RemoteAddr() net.Addr
+}
+
+var _ Conn = (*transport.Conn)(nil)
 
 // Handler serves each connection as a STOMP session. It is the transport.Handler of the
 // server.
@@ -89,9 +104,14 @@ func orDefault(d, def time.Duration) time.Duration {
 	return d
 }
 
-// Serve reads frames from c and answers them until the client disconnects, an ERROR frame
-// ends the session, or the connection closes.
-func (h *Handler) Serve(_ context.Context, c *transport.Conn) error {
+// Serve serves c as a STOMP session, like ServeConn.
+func (h *Handler) Serve(ctx context.Context, c *transport.Conn) error {
+	return h.ServeConn(ctx, c)
+}
+
+// ServeConn reads frames from c and answers them until the client disconnects, an ERROR
+// frame ends the session, or the connection closes.
+func (h *Handler) ServeConn(_ context.Context, c Conn) error {
 	s := &session{
 		opts: &h.opts,
 		c:    c,

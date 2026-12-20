@@ -22,15 +22,13 @@ import (
 	"os"
 	"strings"
 	"time"
-
-	"github.com/traffic-hunter/gaebolg/internal/transport"
 )
 
 // session is the state of one client connection. Only the goroutine that runs
-// Handler.Serve reads and writes it, so it has no lock.
+// Handler.ServeConn reads and writes it, so it has no lock.
 type session struct {
 	opts *Options
-	c    *transport.Conn
+	c    Conn
 	d    *Decoder
 	id   string
 	log  *slog.Logger

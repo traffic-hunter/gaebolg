@@ -12,11 +12,13 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Gaebolg is a message dispatch server for STOMP over TCP.
+// Gaebolg is a message dispatch server for STOMP over TCP or WebSocket.
 //
 // Usage:
 //
-//	gaebolg [-addr host:port]
+//	gaebolg [-addr host:port] [-websocket-path /path]
+//
+// With -websocket-path, clients speak STOMP over WebSocket and upgrade at that path.
 //
 // It serves until it gets an interrupt or a termination signal, then closes the
 // connections and exits.
@@ -40,9 +42,10 @@ const shutdownTimeout = 10 * time.Second
 
 func main() {
 	addr := flag.String("addr", ":61613", "TCP address to listen on")
+	wsPath := flag.String("websocket-path", "", "serve STOMP over WebSocket at this path instead of plain TCP")
 	flag.Parse()
 
-	srv, err := gaebolg.New(gaebolg.Config{Addr: *addr})
+	srv, err := gaebolg.New(gaebolg.Config{Addr: *addr, WebSocketPath: *wsPath})
 	if err != nil {
 		slog.Error("could not start", "err", err)
 		os.Exit(1)
@@ -61,7 +64,7 @@ func main() {
 		stopped <- srv.Shutdown(ctx)
 	}()
 
-	slog.Info("listening", "addr", *addr)
+	slog.Info("listening", "addr", *addr, "websocket-path", *wsPath)
 	if err := srv.ListenAndServe(); !errors.Is(err, gaebolg.ErrServerClosed) {
 		slog.Error("stopped serving", "err", err)
 		os.Exit(1)

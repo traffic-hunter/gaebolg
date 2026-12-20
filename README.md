@@ -17,8 +17,8 @@ Use Gaebolg for notifications, chat-style messaging, telemetry fanout, and live
 interaction backends where messages can be handled in memory. Gaebolg is not an
 in-process event bus or a durable broker replacement.
 
-> **Work in progress:** Gaebolg delivers STOMP messages over TCP and TLS.
-> WebSocket and a settings file are not done yet, and there are no releases.
+> **Work in progress:** Gaebolg delivers STOMP messages over TCP, TLS, and
+> WebSocket. A settings file is not done yet, and there are no releases.
 
 ## Why Gaebolg?
 
