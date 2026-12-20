@@ -7,16 +7,15 @@ release promises, and priorities may change as the work goes on.
 ## Where the work stands
 
 - Done: the transport layer (TCP and TLS connections, a send queue with
-  watermarks for each connection, graceful shutdown), the STOMP frame codec,
-  STOMP sessions, and in-memory dispatch (a queue for each destination with
-  subscribers, fanout delivery, an optional byte limit for each queue). The
-  root `gaebolg` package puts them together, so the server delivers messages
-  over TCP and TLS.
+  watermarks for each connection, graceful shutdown), WebSocket, the STOMP
+  frame codec, STOMP sessions, and in-memory dispatch (a queue for each
+  destination with subscribers, fanout delivery, an optional byte limit for
+  each queue). The root `gaebolg` package puts them together, so the server
+  delivers messages over TCP, TLS, and WebSocket.
 - Not done: everything below.
 
 ## Toward a complete server
 
-- STOMP over WebSocket.
 - A settings file for the server.
 
 ## Client compatibility

@@ -26,6 +26,7 @@
 // The server accepts connections, answers CONNECT, DISCONNECT and heartbeats, and delivers
 // what clients SEND to the clients that SUBSCRIBE to its destination. Each message gets a
 // single delivery attempt, so ACK, NACK and transactions are answered but change nothing.
+// Clients speak STOMP over TCP, or over WebSocket when [Config.WebSocketPath] is set.
 package gaebolg
 
 import (
@@ -35,12 +36,14 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/traffic-hunter/gaebolg/internal/dispatch"
 	"github.com/traffic-hunter/gaebolg/internal/stomp"
 	"github.com/traffic-hunter/gaebolg/internal/transport"
+	"github.com/traffic-hunter/gaebolg/internal/transport/ws"
 )
 
 // ErrServerClosed is returned by [Server.ListenAndServe] after [Server.Shutdown] is called.
@@ -53,6 +56,12 @@ type Config struct {
 
 	// TLSConfig makes the server speak TLS when it is set. It needs at least one certificate.
 	TLSConfig *tls.Config
+
+	// WebSocketPath makes the server speak STOMP over WebSocket instead of plain TCP when it
+	// is set. Clients upgrade at this path, which starts with "/", and a request for any
+	// other path gets 404. The server picks the subprotocol v12.stomp when a client offers
+	// it. The default, "", is plain TCP.
+	WebSocketPath string
 
 	// Logger is where the server logs. The default is slog.Default().
 	Logger *slog.Logger
@@ -117,6 +126,9 @@ func New(cfg Config) (*Server, error) {
 	if cfg.MaxSubscriptions < 0 {
 		return nil, fmt.Errorf("gaebolg: MaxSubscriptions is %d; it cannot be negative", cfg.MaxSubscriptions)
 	}
+	if cfg.WebSocketPath != "" && !strings.HasPrefix(cfg.WebSocketPath, "/") {
+		return nil, fmt.Errorf("gaebolg: WebSocketPath is %q; it must start with \"/\"", cfg.WebSocketPath)
+	}
 	if cfg.Addr == "" {
 		cfg.Addr = ":61613"
 	}
@@ -134,7 +146,13 @@ func New(cfg Config) (*Server, error) {
 		Gateway:          g,
 		MaxSubscriptions: cfg.MaxSubscriptions,
 	})
-	t := transport.NewServer(h, transport.Options{
+	var handler transport.Handler = h
+	if cfg.WebSocketPath != "" {
+		handler = ws.NewHandler(func(ctx context.Context, c *ws.Conn) error {
+			return h.ServeConn(ctx, c)
+		}, ws.Options{Path: cfg.WebSocketPath, Logger: cfg.Logger})
+	}
+	t := transport.NewServer(handler, transport.Options{
 		Logger:    cfg.Logger,
 		TLSConfig: cfg.TLSConfig,
 	})

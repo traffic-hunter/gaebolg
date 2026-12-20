@@ -26,12 +26,13 @@ type Conn struct {
 	high int
 	low  int
 
-	mu           sync.Mutex // guards the four fields below
+	mu           sync.Mutex // guards the six fields below
 	pending      net.Buffers
 	pendingBytes int
 	writable     bool
 	closing      bool
 	closed       bool
+	onShutdown   func()
 
 	wake      chan struct{} // one slot; wakes the write goroutine
 	done      chan struct{} // closed by Close
@@ -104,6 +105,27 @@ func (c *Conn) CloseAfterFlush() {
 	case c.wake <- struct{}{}:
 	default:
 	}
+}
+
+// OnShutdown makes Server.Shutdown call f for this connection in place of
+// CloseAfterFlush, so a protocol can say goodbye first. f must close the connection,
+// and must not block.
+func (c *Conn) OnShutdown(f func()) {
+	c.mu.Lock()
+	c.onShutdown = f
+	c.mu.Unlock()
+}
+
+// shutdown closes the connection the way OnShutdown asked for.
+func (c *Conn) shutdown() {
+	c.mu.Lock()
+	f := c.onShutdown
+	c.mu.Unlock()
+
+	if f == nil {
+		f = c.CloseAfterFlush
+	}
+	f()
 }
 
 // Close closes the connection and drops what is still queued.

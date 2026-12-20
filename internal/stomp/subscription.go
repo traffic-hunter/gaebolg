@@ -20,14 +20,13 @@ import (
 	"strconv"
 
 	"github.com/traffic-hunter/gaebolg/internal/dispatch"
-	"github.com/traffic-hunter/gaebolg/internal/transport"
 )
 
 // subscription is one SUBSCRIBE of a client. It is the dispatch.Subscriber that turns each
 // message into a MESSAGE frame for that client.
 type subscription struct {
 	id  string // the id header of the SUBSCRIBE frame
-	c   *transport.Conn
+	c   Conn
 	sub *dispatch.Subscription
 }
 

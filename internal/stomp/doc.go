@@ -19,13 +19,14 @@
 // header names and values, keeps only the header names the server uses, and reads a frame
 // of at most [DefaultMaxFrameSize] bytes unless [NewDecoderSize] sets another limit.
 //
-// A [Handler] serves a connection of package transport as a session. It answers CONNECT
-// with CONNECTED, agrees on heartbeats, sends the receipts a client asks for, and ends the
-// session on DISCONNECT. SUBSCRIBE and UNSUBSCRIBE add and remove subscriptions on a
-// dispatch.Gateway, SEND dispatches a message there, and the Gateway hands each message to
-// the sessions subscribed to it as a MESSAGE frame; a session that ends cancels its
-// subscriptions. ACK and NACK are checked and answered, and BEGIN, COMMIT and ABORT only
-// keep track of transaction ids, since every delivery is a single attempt. A frame the
-// session cannot accept gets an ERROR frame whose message header starts with a numbered
-// error code, after which the connection is closed.
+// A [Handler] serves a [Conn] as a session: a connection of package transport, or a
+// WebSocket connection that has the same methods. It answers CONNECT with CONNECTED, agrees
+// on heartbeats, sends the receipts a client asks for, and ends the session on DISCONNECT.
+// SUBSCRIBE and UNSUBSCRIBE add and remove subscriptions on a dispatch.Gateway, SEND
+// dispatches a message there, and the Gateway hands each message to the sessions subscribed
+// to it as a MESSAGE frame; a session that ends cancels its subscriptions. ACK and NACK are
+// checked and answered, and BEGIN, COMMIT and ABORT only keep track of transaction ids,
+// since every delivery is a single attempt. A frame the session cannot accept gets an ERROR
+// frame whose message header starts with a numbered error code, after which the connection
+// is closed.
 package stomp

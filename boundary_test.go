@@ -27,8 +27,10 @@ const module = "github.com/traffic-hunter/gaebolg"
 // may not import dispatch even though dispatch does not import it. This test stops that.
 func TestPackageBoundaries(t *testing.T) {
 	forbidden := map[string][]string{
-		"internal/transport": {"internal/dispatch", "internal/stomp"},
-		"internal/dispatch":  {"internal/transport", "internal/stomp"},
+		"internal/transport":    {"internal/dispatch", "internal/stomp", "internal/transport/ws"},
+		"internal/transport/ws": {"internal/dispatch", "internal/stomp"},
+		"internal/dispatch":     {"internal/transport", "internal/transport/ws", "internal/stomp"},
+		"internal/stomp":        {"internal/transport/ws"},
 	}
 	for pkg, others := range forbidden {
 		deps := moduleDeps(t, pkg)

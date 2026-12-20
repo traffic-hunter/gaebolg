@@ -270,6 +270,7 @@ func TestNewChecksConfig(t *testing.T) {
 		"ResumePendingBytes at the max":   {MaxPendingBytes: 100, ResumePendingBytes: 100},
 		"ResumePendingBytes over the max": {MaxPendingBytes: 100, ResumePendingBytes: 200},
 		"ResumePendingBytes with no max":  {ResumePendingBytes: 50},
+		"WebSocketPath without a slash":   {WebSocketPath: "stomp"},
 	}
 	for name, cfg := range bad {
 		if srv, err := New(cfg); err == nil {
@@ -285,6 +286,8 @@ func TestNewChecksConfig(t *testing.T) {
 		"a queue limit":            {MaxPendingBytes: 100},
 		"a queue limit and resume": {MaxPendingBytes: 100, ResumePendingBytes: 99},
 		"a subscription limit":     {MaxSubscriptions: 1},
+		"WebSocket at the root":    {WebSocketPath: "/"},
+		"WebSocket at a path":      {WebSocketPath: "/stomp"},
 	}
 	for name, cfg := range good {
 		if _, err := New(cfg); err != nil {
