@@ -36,7 +36,7 @@ func startGateway(t *testing.T, opts Options, gopts dispatch.Options) (string, *
 }
 
 // expectReceipt reads a RECEIPT frame for id.
-func (c *client) expectReceipt(id string) {
+func (c *client) expectReceipt(id string) Frame {
 	c.t.Helper()
 
 	f := c.read()
@@ -44,6 +44,7 @@ func (c *client) expectReceipt(id string) {
 		c.t.Fatalf("got %s %v %q, want RECEIPT", f.Command, f.Headers, f.Body)
 	}
 	checkHeader(c.t, f, HeaderReceiptID, id)
+	return f
 }
 
 // subscribe sends a SUBSCRIBE frame with the given header lines and waits for its receipt.

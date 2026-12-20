@@ -194,8 +194,8 @@ func TestConnectGetsConnected(t *testing.T) {
 			if len(f.Body) != 0 {
 				t.Errorf("CONNECTED has the body %q, want none", f.Body)
 			}
-			if id, _ := f.Header("session"); !strings.HasPrefix(id, "session-") || len(id) < len("session-")+16 {
-				t.Errorf("session header is %q, want session- and a random id", id)
+			if id, _ := f.Header("session"); !sessionIDPattern.MatchString(id) {
+				t.Errorf("session header is %q, want 13 random base32 characters", id)
 			}
 		})
 	}
