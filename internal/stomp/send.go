@@ -72,6 +72,8 @@ func (s *session) sendFailed(f Frame, id string, err error, group, destination s
 		s.rejectSend(f, id, codeInvalidSend, "Invalid routing key: "+destination)
 	case errors.Is(err, dispatch.ErrQueueFull):
 		refused(codeQueueFull, "FULL")
+	case errors.Is(err, dispatch.ErrPaused):
+		refused(codeQueuePaused, "PAUSED")
 	case errors.Is(err, dispatch.ErrMessageTooLarge):
 		refused(codeMessageTooLarge, "TOO_LARGE")
 	default:

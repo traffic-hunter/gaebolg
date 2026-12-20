@@ -88,7 +88,7 @@ func (s *Server) logLevel() slog.Level {
 //
 // A new log level applies at once. The other settings apply to the connections and queues
 // made from then on: a connection keeps the limits it started with, and a queue the limits
-// it was made with. When change moves MaxPendingBytes but leaves ResumePendingBytes as it
+// it was made with. A destination with a [QueuePolicy] of its own keeps it. When change moves MaxPendingBytes but leaves ResumePendingBytes as it
 // was, ResumePendingBytes goes back to its default. Every update that changes something is
 // logged as a warning.
 func (s *Server) UpdateSettings(change func(*Settings)) (Settings, error) {
