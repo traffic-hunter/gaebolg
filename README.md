@@ -63,6 +63,7 @@ Requirements:
 ```bash
 go build ./...
 go test ./...
+(cd cli && go test ./...)
 ```
 
 Run the server with the example settings, which hold the defaults:
@@ -77,6 +78,24 @@ JSON over HTTP, on `127.0.0.1:7777` unless the block names another address:
 ```bash
 curl -H "Authorization: Bearer <token>" http://127.0.0.1:7777/monitor/snapshot
 ```
+
+`gaebolg-cli` shows the same state in a terminal. It is a Go module of its own
+under [`cli/`](cli), so the server does not carry its dependencies:
+
+```bash
+cd cli
+export GAEBOLG_MONITOR_TOKEN=<token>
+go run ./cmd/gaebolg-cli                       # menu: dashboard or queue list
+go run ./cmd/gaebolg-cli monitor --view queues # dashboard, refreshed every second
+go run ./cmd/gaebolg-cli queue list --group default
+```
+
+The dashboard has three views: `overview` (connections, sessions, message
+counts with their rate per second, ERROR frames sent, queues), `queues`, and
+`runtime` (goroutines, heap, GC). `--addr` points the tool at a monitor other
+than `127.0.0.1:7777`, `--once` prints one snapshot and exits, and
+`gaebolg-cli --help` lists every flag. The token can also be given with
+`--token`, though the environment keeps it out of the process list.
 
 Project policies and direction:
 

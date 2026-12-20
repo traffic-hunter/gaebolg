@@ -48,6 +48,34 @@ jobs:
       - name: Test
         run: go test -race ./...
 
+  # The command-line tool is a module of its own, which ./... at the root leaves out.
+  cli:
+    name: Build and test the CLI
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: cli
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: cli/go.mod
+          cache-dependency-path: cli/go.sum
+
+      - name: Vet
+        run: go vet ./...
+
+      - name: Build
+        run: go build ./...
+
+      - name: Test
+        run: go test -race ./...
+
   lint:
     name: Lint
     runs-on: ubuntu-latest
@@ -67,3 +95,9 @@ jobs:
         uses: golangci/golangci-lint-action@v9
         with:
           version: v2.16
+
+      - name: Run golangci-lint on the CLI
+        uses: golangci/golangci-lint-action@v9
+        with:
+          version: v2.16
+          working-directory: cli

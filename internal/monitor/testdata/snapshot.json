@@ -1,0 +1,67 @@
+{
+  "server": {
+    "version": "v0.3.0",
+    "startedAt": "2026-12-20T09:00:00Z",
+    "timestamp": "2026-12-20T09:01:00Z",
+    "uptimeMillis": 60000
+  },
+  "runtime": {
+    "goroutines": 42,
+    "gomaxprocs": 8,
+    "numCPU": 8,
+    "heapAlloc": 4194304,
+    "heapSys": 8388608,
+    "heapObjects": 12000,
+    "gcCycles": 7,
+    "gcPauseTotalNanos": 350000
+  },
+  "connections": {
+    "current": 3,
+    "accepted": 10,
+    "closed": 7,
+    "sessions": 2,
+    "subscriptions": 4
+  },
+  "sendQueues": {
+    "pendingBytes": 2048,
+    "notWritable": 1
+  },
+  "dispatch": {
+    "received": 100,
+    "queued": 90,
+    "dropped": 4,
+    "refusedFull": 3,
+    "refusedTooLarge": 2,
+    "refusedClosed": 1,
+    "delivered": 170,
+    "skipped": 5
+  },
+  "stomp": {
+    "errorsSent": {
+      "2000": 1,
+      "3200": 2
+    }
+  },
+  "queues": [
+    {
+      "group": "default",
+      "destination": "/orders",
+      "subscribers": 2,
+      "messages": 3,
+      "pendingBytes": 900,
+      "maxPendingBytes": 1048576,
+      "resumePendingBytes": 786432,
+      "full": false
+    },
+    {
+      "group": "team-a",
+      "destination": "/prices",
+      "subscribers": 1,
+      "messages": 9,
+      "pendingBytes": 1100,
+      "maxPendingBytes": 1000,
+      "resumePendingBytes": 750,
+      "full": true
+    }
+  ]
+}

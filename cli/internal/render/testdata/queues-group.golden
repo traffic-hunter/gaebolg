@@ -1,0 +1,12 @@
+======================================================================================
+Gaebolg Monitor                                                         127.0.0.1:7777
+======================================================================================
+view=queues  at=10:02:03  queues=2  group=default
+
+-- Queues ----------------------------------------------------------------------------
+  GROUP      DESTINATION           SUBS  MSGS  PENDING    LIMIT  STATE PRESSURE
+  -----------------------------------------------------------------------------
+  default    /audit                   0  1.5K 700.0KiB   1.0MiB  open  [#####...]  68%
+  default    /orders/with/a/rathe~    2     3     900B     none  open  -
+
+Ctrl+C to quit. --view overview|queues|runtime picks the view.

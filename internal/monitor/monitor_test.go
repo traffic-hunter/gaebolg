@@ -15,10 +15,12 @@
 package monitor
 
 import (
+	"bytes"
 	"encoding/json"
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"reflect"
 	"strings"
 	"testing"
@@ -177,5 +179,38 @@ func TestReadRuntime(t *testing.T) {
 	r := ReadRuntime()
 	if r.Goroutines < 1 || r.GOMAXPROCS < 1 || r.NumCPU < 1 || r.HeapAlloc == 0 || r.HeapSys == 0 {
 		t.Errorf("ReadRuntime = %+v, want every count set", r)
+	}
+}
+
+// The command-line tool decodes the snapshot into its own types and checks them against
+// the same fixture, so a change to the JSON here must change the fixture, and then the tool.
+func TestSnapshotMatchesTheFixture(t *testing.T) {
+	raw, err := os.ReadFile("testdata/snapshot.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Every key of the fixture must have a field here...
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var s Snapshot
+	if err := dec.Decode(&s); err != nil {
+		t.Fatalf("decode the fixture: %v", err)
+	}
+
+	// ...and every field here must have a key in the fixture.
+	again, err := json.Marshal(s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want any
+	if err := json.Unmarshal(again, &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("Snapshot does not match the fixture:\n got %s\nwant %s", again, raw)
 	}
 }
