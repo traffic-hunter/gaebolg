@@ -1,36 +1,34 @@
 # Roadmap
 
-Gaebolg's near-term direction is to finish the port of the Titan server, so
-that a single Go binary serves the same STOMP clients Titan does. This roadmap
-describes areas of work rather than release promises, and priorities may
-change as the port goes on.
+Gaebolg's near-term direction is a single Go binary that serves STOMP clients
+over TCP, TLS, and WebSocket. This roadmap describes areas of work rather than
+release promises, and priorities may change as the work goes on.
 
-## Where the port stands
+## Where the work stands
 
 - Done: the transport layer (TCP and TLS connections, a send queue with
-  watermarks for each connection, graceful shutdown) and the STOMP frame
-  codec.
-- Not done: everything below. The server cannot run yet.
+  watermarks for each connection, graceful shutdown), the STOMP frame codec,
+  STOMP sessions, and in-memory dispatch (a queue for each destination with
+  subscribers, fanout delivery, an optional byte limit for each queue). The
+  root `gaebolg` package puts them together, so the server delivers messages
+  over TCP and TLS.
+- Not done: everything below.
 
-## Toward a server that runs
+## Toward a complete server
 
-- STOMP sessions on top of the frame codec, and the root `gaebolg` package
-  that puts transport, STOMP, and dispatch together.
-- In-memory dispatch: destination queues and fanout delivery to subscribers.
 - STOMP over WebSocket.
 - A settings file for the server.
 
-## Compatibility with Titan
+## Client compatibility
 
-- Titan's Java client and Spring Boot client connect to Gaebolg unchanged.
-- Error codes, destination groups, receipts, and MESSAGE headers behave as
-  they do on the Titan server.
+- Java and Spring Boot STOMP clients connect to Gaebolg unchanged.
+- Error codes, destination groups, receipts, and MESSAGE headers stay the same
+  once clients rely on them.
 
 ## Operations
 
-- Measure the memory an idle connection costs at 100,000 connections on Linux,
-  and compare it with Titan under the same conditions.
-- Local runtime monitoring, as Titan has.
+- Measure the memory an idle connection costs at 100,000 connections on Linux.
+- Local runtime monitoring.
 
 ## After the server
 
@@ -39,8 +37,8 @@ change as the port goes on.
 ## Toward a first release
 
 Before a first release, Gaebolg should serve STOMP over TCP, TLS, and
-WebSocket, pass tests that run Titan's clients against it, and have a
-documented configuration and a repeatable release process.
+WebSocket, pass tests that run Java and Spring Boot STOMP clients against it,
+and have a documented configuration and a repeatable release process.
 
 Durable storage, clustering, and replicated delivery are not commitments in
 this roadmap. Proposals for these areas should begin with a design discussion

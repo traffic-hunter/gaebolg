@@ -51,7 +51,7 @@ func (c Command) valid() bool {
 // HeaderName names a header of a STOMP frame.
 type HeaderName string
 
-// The header names Titan uses. The decoder keeps these and drops every other one.
+// The header names the server uses. The decoder keeps these and drops every other one.
 const (
 	HeaderAcceptVersion HeaderName = "accept-version"
 	HeaderHost          HeaderName = "host"

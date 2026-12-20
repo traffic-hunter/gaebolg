@@ -12,8 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package gaebolg is a message dispatch server for STOMP 1.2. It is the Go port of the
-// Titan server, and a client written for Titan connects to it unchanged.
+// Package gaebolg is a message dispatch server for STOMP 1.2.
 //
 // A program that embeds the server makes one with [New], runs it with
 // [Server.ListenAndServe], and stops it with [Server.Shutdown]:
@@ -24,8 +23,9 @@
 //	}
 //	log.Fatal(srv.ListenAndServe())
 //
-// The server accepts connections and answers CONNECT, DISCONNECT and heartbeats. It does
-// not deliver messages yet, so SEND and SUBSCRIBE get an ERROR frame.
+// The server accepts connections, answers CONNECT, DISCONNECT and heartbeats, and delivers
+// what clients SEND to the clients that SUBSCRIBE to its destination. Each message gets a
+// single delivery attempt, so ACK, NACK and transactions are answered but change nothing.
 package gaebolg
 
 import (
@@ -38,6 +38,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/traffic-hunter/gaebolg/internal/dispatch"
 	"github.com/traffic-hunter/gaebolg/internal/stomp"
 	"github.com/traffic-hunter/gaebolg/internal/transport"
 )
@@ -73,11 +74,26 @@ type Config struct {
 	// to send them. A client that stays silent for twice the agreed interval is
 	// disconnected. The default is 1 second, and a negative value turns the check off.
 	HeartbeatReceive time.Duration
+
+	// MaxSubscriptions is the most subscriptions a client may hold at once. The default is
+	// 1000.
+	MaxSubscriptions int
+
+	// MaxPendingBytes is the most message bytes the queue of one destination holds while
+	// its subscribers have not yet been handed them. A SEND that does not fit gets an ERROR
+	// frame. The default, 0, is no limit.
+	MaxPendingBytes int
+
+	// ResumePendingBytes applies with MaxPendingBytes: a queue that ran full refuses every
+	// SEND until it falls to this many bytes. It must be below MaxPendingBytes. The default
+	// is 3/4 of MaxPendingBytes.
+	ResumePendingBytes int
 }
 
 // Server is a Gaebolg server.
 type Server struct {
 	addr      string
+	gateway   *dispatch.Gateway
 	transport *transport.Server
 	closed    atomic.Bool // set by Shutdown
 }
@@ -95,22 +111,51 @@ func New(cfg Config) (*Server, error) {
 	if err := checkHeartbeat("HeartbeatReceive", cfg.HeartbeatReceive); err != nil {
 		return nil, err
 	}
+	if err := checkQueue(cfg); err != nil {
+		return nil, err
+	}
+	if cfg.MaxSubscriptions < 0 {
+		return nil, fmt.Errorf("gaebolg: MaxSubscriptions is %d; it cannot be negative", cfg.MaxSubscriptions)
+	}
 	if cfg.Addr == "" {
 		cfg.Addr = ":61613"
 	}
 
+	g := dispatch.NewGateway(dispatch.Options{
+		MaxPendingBytes:    cfg.MaxPendingBytes,
+		ResumePendingBytes: cfg.ResumePendingBytes,
+	})
 	h := stomp.NewHandler(stomp.Options{
 		MaxFrameSize:     cfg.MaxFrameSize,
 		ConnectTimeout:   cfg.ConnectTimeout,
 		HeartbeatSend:    cfg.HeartbeatSend,
 		HeartbeatReceive: cfg.HeartbeatReceive,
 		Logger:           cfg.Logger,
+		Gateway:          g,
+		MaxSubscriptions: cfg.MaxSubscriptions,
 	})
 	t := transport.NewServer(h, transport.Options{
 		Logger:    cfg.Logger,
 		TLSConfig: cfg.TLSConfig,
 	})
-	return &Server{addr: cfg.Addr, transport: t}, nil
+	return &Server{addr: cfg.Addr, gateway: g, transport: t}, nil
+}
+
+// checkQueue checks the queue limits, which package dispatch would otherwise quietly turn
+// into defaults.
+func checkQueue(cfg Config) error {
+	switch {
+	case cfg.MaxPendingBytes < 0:
+		return fmt.Errorf("gaebolg: MaxPendingBytes is %d; it cannot be negative", cfg.MaxPendingBytes)
+	case cfg.ResumePendingBytes < 0:
+		return fmt.Errorf("gaebolg: ResumePendingBytes is %d; it cannot be negative", cfg.ResumePendingBytes)
+	case cfg.ResumePendingBytes > 0 && cfg.MaxPendingBytes == 0:
+		return errors.New("gaebolg: ResumePendingBytes is set, but MaxPendingBytes is not")
+	case cfg.ResumePendingBytes > 0 && cfg.ResumePendingBytes >= cfg.MaxPendingBytes:
+		return fmt.Errorf("gaebolg: ResumePendingBytes is %d; it must be below MaxPendingBytes, %d",
+			cfg.ResumePendingBytes, cfg.MaxPendingBytes)
+	}
+	return nil
 }
 
 func checkHeartbeat(name string, d time.Duration) error {
@@ -144,10 +189,13 @@ func (s *Server) serve(ln net.Listener) error {
 	return err
 }
 
-// Shutdown stops the server. It stops accepting connections, closes every connection once
-// the frames queued for it are written, and waits for the sessions to end. If ctx ends
-// first, it closes the remaining connections at once and returns the error of ctx.
+// Shutdown stops the server. It stops delivering messages and drops those still queued,
+// then stops accepting connections, closes every connection once the frames queued for it
+// are written, and waits for the sessions to end. If ctx ends first, it closes the
+// remaining connections at once and returns the error of ctx.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.closed.Store(true)
+	// Delivery stops first, so no MESSAGE is queued on a connection that is closing.
+	s.gateway.Close()
 	return s.transport.Shutdown(ctx)
 }

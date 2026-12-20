@@ -15,13 +15,17 @@
 // Package stomp speaks STOMP 1.2 with clients: it reads and writes frames and runs the
 // session of each connection.
 //
-// A [Decoder] reads frames from a stream and [Frame.AppendTo] writes one. Both follow the
-// codec of Titan, so a client written for Titan is read here as it is there: header names
-// and values are trimmed, only the header names Titan uses are kept, and a frame is at
-// most [DefaultMaxFrameSize] bytes unless [NewDecoderSize] sets another limit.
+// A [Decoder] reads frames from a stream and [Frame.AppendTo] writes one. The decoder trims
+// header names and values, keeps only the header names the server uses, and reads a frame
+// of at most [DefaultMaxFrameSize] bytes unless [NewDecoderSize] sets another limit.
 //
 // A [Handler] serves a connection of package transport as a session. It answers CONNECT
 // with CONNECTED, agrees on heartbeats, sends the receipts a client asks for, and ends the
-// session on DISCONNECT. Anything else gets an ERROR frame with one of Titan's error codes,
-// after which the connection is closed.
+// session on DISCONNECT. SUBSCRIBE and UNSUBSCRIBE add and remove subscriptions on a
+// dispatch.Gateway, SEND dispatches a message there, and the Gateway hands each message to
+// the sessions subscribed to it as a MESSAGE frame; a session that ends cancels its
+// subscriptions. ACK and NACK are checked and answered, and BEGIN, COMMIT and ABORT only
+// keep track of transaction ids, since every delivery is a single attempt. A frame the
+// session cannot accept gets an ERROR frame whose message header starts with a numbered
+// error code, after which the connection is closed.
 package stomp

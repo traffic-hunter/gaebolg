@@ -303,21 +303,6 @@ func TestServerOnlyCommandIsRejected(t *testing.T) {
 	}
 }
 
-// Until the dispatch package exists, the frames that need it are refused out loud.
-func TestCommandsThatNeedDispatchAreRejected(t *testing.T) {
-	addr := startServer(t, Options{})
-
-	commands := []string{"SEND", "SUBSCRIBE", "UNSUBSCRIBE", "ACK", "NACK", "BEGIN", "COMMIT", "ABORT"}
-	for _, command := range commands {
-		t.Run(command, func(t *testing.T) {
-			c := dial(t, addr)
-			c.connect()
-			c.write(command + "\ndestination:/queue/a\nid:1\ntransaction:t\n\n\x00")
-			c.expectError("2101 Invalid frame", command+" is not supported yet.")
-		})
-	}
-}
-
 func TestBrokenFrameIsRejected(t *testing.T) {
 	addr := startServer(t, Options{})
 
@@ -354,12 +339,11 @@ func TestDefaultFrameLimitIsOneMebibyte(t *testing.T) {
 	addr := startServer(t, Options{})
 
 	// The frame is a megabyte of body after a short head, so it fits under 1 MiB only if
-	// the limit is the server's and not the decoder's 64 KiB. It needs dispatch, hence the
-	// ERROR, but the ERROR is not the one for size.
+	// the limit is the server's and not the decoder's 64 KiB.
 	c := dial(t, addr)
 	c.connect()
-	go io.WriteString(c.conn, "SEND\ndestination:/queue/a\n\n"+strings.Repeat("x", 1_000_000)+"\x00")
-	c.expectError("2101 Invalid frame", "SEND is not supported yet.")
+	go io.WriteString(c.conn, "SEND\ndestination:/queue/a\nreceipt:big\n\n"+strings.Repeat("x", 1_000_000)+"\x00")
+	c.expectReceipt("big")
 }
 
 func TestReceipt(t *testing.T) {

@@ -337,7 +337,7 @@ func TestDecoderAcceptsEveryCommand(t *testing.T) {
 	}
 }
 
-// Titan reads a command in any case, so the frame carries the upper-case name.
+// A command is read in any case, and the frame carries the upper-case name.
 func TestDecoderReadsCommandsInAnyCase(t *testing.T) {
 	runDecodeCases(t, []decodeCase{
 		{
@@ -430,7 +430,7 @@ func TestDecoderReportsAStreamThatEndsInsideAFrame(t *testing.T) {
 	}
 }
 
-// Titan trims header names and values, so its clients may send either form.
+// Header names and values are trimmed, so a client may send either form.
 func TestDecoderTrimsHeaderNamesAndValues(t *testing.T) {
 	runDecodeCases(t, []decodeCase{
 		{
@@ -495,7 +495,7 @@ func TestDecoderTrimsHeaderNamesAndValues(t *testing.T) {
 	})
 }
 
-func TestDecoderKeepsEveryHeaderTitanUses(t *testing.T) {
+func TestDecoderKeepsEveryKnownHeader(t *testing.T) {
 	for _, name := range []string{
 		"accept-version", "host", "login", "passcode", "heart-beat", "version", "session",
 		"server", "destination", "id", "ack", "transaction", "receipt", "message-id",
@@ -512,11 +512,11 @@ func TestDecoderKeepsEveryHeaderTitanUses(t *testing.T) {
 	}
 }
 
-// STOMP 1.2 lets a frame carry any header. Titan keeps only the ones it uses.
-func TestDecoderDropsHeadersTitanDoesNotUse(t *testing.T) {
+// STOMP 1.2 lets a frame carry any header. The decoder keeps only the ones the server uses.
+func TestDecoderDropsUnknownHeaders(t *testing.T) {
 	runDecodeCases(t, []decodeCase{
 		{
-			name: "headers Titan does not use",
+			name: "unknown headers",
 			in:   "SEND\ndestination:/topic/price\npersistent:true\nx-trace:abc\n\nhello\x00",
 			want: Frame{
 				Command: Send,
@@ -533,7 +533,7 @@ func TestDecoderDropsHeadersTitanDoesNotUse(t *testing.T) {
 			},
 		},
 		{
-			name: "nothing but headers Titan does not use",
+			name: "nothing but unknown headers",
 			in:   "SEND\nx-a:1\nx-b:2\n\nhello\x00",
 			want: Frame{
 				Command: Send,
@@ -708,7 +708,7 @@ func TestDecoderStopsReadingSoonAfterTheLimit(t *testing.T) {
 
 func TestDecoderDefaultLimit(t *testing.T) {
 	if DefaultMaxFrameSize != 65536 {
-		t.Fatalf("DefaultMaxFrameSize is %d, want 65536, the limit Titan uses", DefaultMaxFrameSize)
+		t.Fatalf("DefaultMaxFrameSize is %d, want 65536", DefaultMaxFrameSize)
 	}
 
 	body := strings.Repeat("A", DefaultMaxFrameSize-len("SEND\n\n"))

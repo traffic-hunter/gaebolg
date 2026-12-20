@@ -12,8 +12,7 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Gaebolg is a message dispatch server for STOMP over TCP. It is the Go port of the Titan
-// server.
+// Gaebolg is a message dispatch server for STOMP over TCP.
 //
 // Usage:
 //
