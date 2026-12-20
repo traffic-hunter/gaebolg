@@ -85,23 +85,38 @@ JSON over HTTP, on `127.0.0.1:7777` unless the block names another address:
 curl -H "Authorization: Bearer <token>" http://127.0.0.1:7777/monitor/snapshot
 ```
 
+With a token, the monitor also changes some settings of the running server:
+the log level, which changes at once, and the limits for the connections and
+queues made after the change. The server holds the change in memory only, so a
+restart goes back to the settings file. Without a token, the monitor only
+reads.
+
+```bash
+curl -X PATCH -H "Authorization: Bearer <token>" \
+  -d '{"log":{"level":"debug"},"stomp":{"maxSubscriptions":500}}' \
+  http://127.0.0.1:7777/monitor/settings
+```
+
 `gaebolg-cli` shows the same state in a terminal. It is a Go module of its own
 under [`cli/`](cli), so the server does not carry its dependencies:
 
 ```bash
 cd cli
 export GAEBOLG_MONITOR_TOKEN=<token>
-go run ./cmd/gaebolg-cli                       # menu: dashboard or queue list
+go run ./cmd/gaebolg-cli                       # menu: dashboard, queue list or settings
 go run ./cmd/gaebolg-cli monitor --view queues # dashboard, refreshed every second
 go run ./cmd/gaebolg-cli queue list --group default
+go run ./cmd/gaebolg-cli settings set --log-level debug --max-subscriptions 500
 ```
 
 The dashboard has three views: `overview` (connections, sessions, message
 counts with their rate per second, ERROR frames sent, queues), `queues`, and
 `runtime` (goroutines, heap, GC). `--addr` points the tool at a monitor other
 than `127.0.0.1:7777`, `--once` prints one snapshot and exits, and
-`gaebolg-cli --help` lists every flag. The token can also be given with
-`--token`, though the environment keeps it out of the process list.
+`gaebolg-cli --help` lists every flag. `settings` shows the settings that can
+change, and `settings set` changes those whose flags are given. The token can
+also be given with `--token`, though the environment keeps it out of the
+process list.
 
 Project policies and direction:
 

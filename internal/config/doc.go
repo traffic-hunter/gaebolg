@@ -38,7 +38,8 @@
 //	  format: text          # text or json
 //	monitor:                # serve the server's state as JSON over HTTP
 //	  addr: 127.0.0.1:7777  # (default 127.0.0.1:7777)
-//	  token: s3cret         # bearer token every request must carry
+//	  token: s3cret         # bearer token every request must carry; with it, the
+//	                        # monitor also changes settings while the server runs
 //
 // A key the package does not know is an error, so a misspelt key does not go unnoticed.
 package config

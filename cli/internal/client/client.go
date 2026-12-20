@@ -15,6 +15,7 @@
 package client
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -76,7 +77,7 @@ func New(addr, token string, timeout time.Duration) *Client {
 // Snapshot returns what the server looks like now.
 func (c *Client) Snapshot(ctx context.Context) (Snapshot, error) {
 	var s Snapshot
-	err := c.get(ctx, "/monitor/snapshot", &s)
+	err := c.do(ctx, http.MethodGet, "/monitor/snapshot", nil, &s)
 	return s, err
 }
 
@@ -90,14 +91,22 @@ func (c *Client) Queues(ctx context.Context, group string) ([]Queue, error) {
 		path += "?" + url.Values{"group": {group}}.Encode()
 	}
 	var queues []Queue
-	err := c.get(ctx, path, &queues)
+	err := c.do(ctx, http.MethodGet, path, nil, &queues)
 	return queues, err
 }
 
-func (c *Client) get(ctx context.Context, path string, v any) error {
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, c.base+path, nil)
+// do sends a request with the JSON body, if any, and decodes a 200 answer into v.
+func (c *Client) do(ctx context.Context, method, path string, body []byte, v any) error {
+	var r io.Reader
+	if body != nil {
+		r = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, c.base+path, r)
 	if err != nil {
 		return err
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
 	}
 	if c.token != "" {
 		req.Header.Set("Authorization", "Bearer "+c.token)

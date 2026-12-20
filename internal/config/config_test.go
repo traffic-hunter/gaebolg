@@ -77,6 +77,7 @@ func writeFile(t *testing.T, path, content string) {
 // withoutLoggerAndTLS returns cfg with the fields that cannot be compared with == cleared.
 func withoutLoggerAndTLS(cfg gaebolg.Config) gaebolg.Config {
 	cfg.Logger = nil
+	cfg.LogLevel = nil
 	cfg.TLSConfig = nil
 	return cfg
 }
@@ -218,6 +219,31 @@ func TestParseLogLevels(t *testing.T) {
 		ctx := context.Background()
 		if !cfg.Logger.Enabled(ctx, tt.want) || cfg.Logger.Enabled(ctx, tt.want-1) {
 			t.Errorf("level %s: the logger does not log from %v", tt.level, tt.want)
+		}
+		if cfg.LogLevel == nil || cfg.LogLevel.Level() != tt.want {
+			t.Errorf("level %s: LogLevel is %v, want %v", tt.level, cfg.LogLevel, tt.want)
+		}
+	}
+}
+
+func TestLogLevelChangesTheLogger(t *testing.T) {
+	for _, format := range []string{"text", "json"} {
+		cfg, err := Parse([]byte("log:\n  format: " + format + "\n"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ctx := context.Background()
+		if cfg.LogLevel == nil || cfg.LogLevel.Level() != slog.LevelInfo {
+			t.Fatalf("%s: LogLevel is %v, want INFO", format, cfg.LogLevel)
+		}
+
+		cfg.LogLevel.Set(slog.LevelDebug)
+		if !cfg.Logger.Enabled(ctx, slog.LevelDebug) {
+			t.Errorf("%s: the logger does not log debug after LogLevel moved to it", format)
+		}
+		cfg.LogLevel.Set(slog.LevelError)
+		if cfg.Logger.Enabled(ctx, slog.LevelWarn) {
+			t.Errorf("%s: the logger logs warn after LogLevel moved to error", format)
 		}
 	}
 }

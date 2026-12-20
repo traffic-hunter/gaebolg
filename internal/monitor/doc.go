@@ -12,12 +12,17 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package monitor serves the state of a running server over HTTP, as JSON. It reads the
-// state through a [Source] and knows nothing about STOMP or dispatch itself.
+// Package monitor serves the state of a running server over HTTP, as JSON, and lets its
+// settings change. It goes through a [Source] and knows nothing about STOMP or dispatch
+// itself.
 //
-//	GET /monitor/health              {"status":"up"}
-//	GET /monitor/snapshot            a [Snapshot]
-//	GET /monitor/queues[?group=g]    the [Queue] list of one group, or of all
+//	GET   /monitor/health              {"status":"up"}
+//	GET   /monitor/snapshot            a [Snapshot]
+//	GET   /monitor/queues[?group=g]    the [Queue] list of one group, or of all
+//	GET   /monitor/settings            the [Settings] in effect
+//	PATCH /monitor/settings            changes the settings the body names; answers with all
 //
-// Every endpoint only reads. With a token, each request must carry it as a bearer token.
+// With a token, each request must carry it as a bearer token. Without one, the monitor only
+// reads: a PATCH gets 403. A body or a setting that is not valid gets 400 and changes
+// nothing.
 package monitor

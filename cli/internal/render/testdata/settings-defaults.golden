@@ -1,0 +1,20 @@
+======================================================================================
+Gaebolg Settings                                                        127.0.0.1:7777
+======================================================================================
+
+-- Log -------------------------------------------------------------------------------
+  log level            INFO
+
+-- New connections -------------------------------------------------------------------
+  max frame size       1048576 (1.0MiB)
+  connect timeout      10s
+  heartbeat send       1s
+  heartbeat receive    1s
+  max subscriptions    1000
+
+-- New queues ------------------------------------------------------------------------
+  max pending bytes    none
+  resume pending bytes none
+
+The log level changes at once; the limits apply to the connections and queues
+made after a change. 'gaebolg-cli settings set --help' lists what can change.

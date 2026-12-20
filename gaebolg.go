@@ -28,6 +28,8 @@
 // single delivery attempt, so ACK, NACK and transactions are answered but change nothing.
 // Clients speak STOMP over TCP, or over WebSocket when [Config.WebSocketPath] is set. With
 // [Config.MonitorAddr], the server also serves its state as JSON over HTTP.
+// [Server.UpdateSettings] changes the log level and the limits for new connections and
+// queues while the server runs; the changes are held in memory only.
 package gaebolg
 
 import (
@@ -39,6 +41,7 @@ import (
 	"net"
 	"net/http"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -68,6 +71,11 @@ type Config struct {
 
 	// Logger is where the server logs. The default is slog.Default().
 	Logger *slog.Logger
+
+	// LogLevel is the level of the handler of Logger, when that handler reads its level
+	// from this LevelVar. With it, Server.UpdateSettings can change the level while the
+	// server runs; without it, the level is fixed.
+	LogLevel *slog.LevelVar
 
 	// MaxFrameSize is the largest STOMP frame a client may send, in bytes. A larger frame
 	// gets an ERROR frame and the connection is closed. The default is 1 MiB.
@@ -103,11 +111,13 @@ type Config struct {
 
 	// MonitorAddr makes the server serve its state as JSON over HTTP on this address, such
 	// as "127.0.0.1:7777": connections, sessions, queues and counts of what happened to
-	// messages. The monitor only reads. The default, "", serves no monitor.
+	// messages, and the settings that Server.UpdateSettings can change. The default, "",
+	// serves no monitor.
 	MonitorAddr string
 
-	// MonitorToken is the bearer token every monitor request must carry. Without one,
-	// anyone who can reach MonitorAddr can read the monitor.
+	// MonitorToken is the bearer token every monitor request must carry. With it, the
+	// monitor also changes the settings. Without one, anyone who can reach MonitorAddr can
+	// read the monitor, and nobody can change the settings through it.
 	MonitorToken string
 }
 
@@ -123,26 +133,24 @@ type Server struct {
 	monitor     *http.Server // nil without a MonitorAddr
 	startedAt   time.Time
 	log         *slog.Logger
+	level       *slog.LevelVar // nil when the log level is fixed
+
+	settingsMu sync.Mutex // runs one UpdateSettings at a time
 }
 
 // New returns a server with the settings in cfg. It does not listen yet.
 func New(cfg Config) (*Server, error) {
-	if cfg.MaxFrameSize < 0 {
-		return nil, fmt.Errorf("gaebolg: MaxFrameSize is %d; it cannot be negative", cfg.MaxFrameSize)
+	settings := Settings{
+		MaxFrameSize:       cfg.MaxFrameSize,
+		ConnectTimeout:     cfg.ConnectTimeout,
+		HeartbeatSend:      cfg.HeartbeatSend,
+		HeartbeatReceive:   cfg.HeartbeatReceive,
+		MaxSubscriptions:   cfg.MaxSubscriptions,
+		MaxPendingBytes:    cfg.MaxPendingBytes,
+		ResumePendingBytes: cfg.ResumePendingBytes,
 	}
-	// A heart-beat header counts in milliseconds, so a shorter interval would be sent as 0,
-	// which means off.
-	if err := checkHeartbeat("HeartbeatSend", cfg.HeartbeatSend); err != nil {
+	if err := settings.check(); err != nil {
 		return nil, err
-	}
-	if err := checkHeartbeat("HeartbeatReceive", cfg.HeartbeatReceive); err != nil {
-		return nil, err
-	}
-	if err := checkQueue(cfg); err != nil {
-		return nil, err
-	}
-	if cfg.MaxSubscriptions < 0 {
-		return nil, fmt.Errorf("gaebolg: MaxSubscriptions is %d; it cannot be negative", cfg.MaxSubscriptions)
 	}
 	if cfg.WebSocketPath != "" && !strings.HasPrefix(cfg.WebSocketPath, "/") {
 		return nil, fmt.Errorf("gaebolg: WebSocketPath is %q; it must start with \"/\"", cfg.WebSocketPath)
@@ -188,6 +196,7 @@ func New(cfg Config) (*Server, error) {
 		monitorAddr: cfg.MonitorAddr,
 		startedAt:   time.Now(),
 		log:         cfg.Logger,
+		level:       cfg.LogLevel,
 	}
 	if cfg.MonitorAddr != "" {
 		s.monitor = &http.Server{
@@ -201,30 +210,6 @@ func New(cfg Config) (*Server, error) {
 		}
 	}
 	return s, nil
-}
-
-// checkQueue checks the queue limits, which package dispatch would otherwise quietly turn
-// into defaults.
-func checkQueue(cfg Config) error {
-	switch {
-	case cfg.MaxPendingBytes < 0:
-		return fmt.Errorf("gaebolg: MaxPendingBytes is %d; it cannot be negative", cfg.MaxPendingBytes)
-	case cfg.ResumePendingBytes < 0:
-		return fmt.Errorf("gaebolg: ResumePendingBytes is %d; it cannot be negative", cfg.ResumePendingBytes)
-	case cfg.ResumePendingBytes > 0 && cfg.MaxPendingBytes == 0:
-		return errors.New("gaebolg: ResumePendingBytes is set, but MaxPendingBytes is not")
-	case cfg.ResumePendingBytes > 0 && cfg.ResumePendingBytes >= cfg.MaxPendingBytes:
-		return fmt.Errorf("gaebolg: ResumePendingBytes is %d; it must be below MaxPendingBytes, %d",
-			cfg.ResumePendingBytes, cfg.MaxPendingBytes)
-	}
-	return nil
-}
-
-func checkHeartbeat(name string, d time.Duration) error {
-	if d > 0 && d < time.Millisecond {
-		return fmt.Errorf("gaebolg: %s is %v; it must be at least 1ms, or negative to turn it off", name, d)
-	}
-	return nil
 }
 
 // ListenAndServe listens on the configured address, and on the monitor address if there is

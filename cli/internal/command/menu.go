@@ -28,9 +28,10 @@ import (
 
 // The entries of the menu.
 const (
-	choiceMonitor = "monitor"
-	choiceQueues  = "queues"
-	choiceQuit    = "quit"
+	choiceMonitor  = "monitor"
+	choiceQueues   = "queues"
+	choiceSettings = "settings"
+	choiceQuit     = "quit"
 )
 
 // prompt asks which menu entry to run. The menu asks through it rather than through huh,
@@ -57,7 +58,8 @@ func dashboardFlagsSet(cmd *cobra.Command) bool {
 }
 
 // runMenu shows the banner, then asks for an entry and runs it until the user quits. The
-// monitor runs until Ctrl+C, which ends the tool; the queue list comes back to the menu.
+// monitor runs until Ctrl+C, which ends the tool; the queue list and the settings come back
+// to the menu.
 func runMenu(ctx context.Context, stdout, stderr io.Writer, g *globals, m *monitorOptions, p prompt) error {
 	render.Banner(stdout, version(), render.Options{Color: g.color(stdout)})
 	for {
@@ -73,6 +75,11 @@ func runMenu(ctx context.Context, stdout, stderr io.Writer, g *globals, m *monit
 			return runMonitor(ctx, stdout, g, m)
 		case choiceQueues:
 			if err := listQueues(ctx, stdout, g, ""); err != nil {
+				fmt.Fprintf(stderr, "%s: %v\n", name, err)
+			}
+			fmt.Fprintln(stdout)
+		case choiceSettings:
+			if err := showSettings(ctx, stdout, g); err != nil {
 				fmt.Fprintf(stderr, "%s: %v\n", name, err)
 			}
 			fmt.Fprintln(stdout)
@@ -98,6 +105,7 @@ func (p huhPrompt) Choose() (string, error) {
 			Options(
 				huh.NewOption("Monitor dashboard", choiceMonitor),
 				huh.NewOption("Queue list", choiceQueues),
+				huh.NewOption("Settings", choiceSettings),
 				huh.NewOption("Quit", choiceQuit),
 			).
 			Value(&choice),

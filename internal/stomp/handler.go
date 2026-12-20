@@ -21,6 +21,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"sync/atomic"
 	"time"
 
 	"github.com/traffic-hunter/gaebolg/internal/dispatch"
@@ -67,20 +68,30 @@ var _ Conn = (*transport.Conn)(nil)
 // Handler serves each connection as a STOMP session. It is the transport.Handler of the
 // server.
 type Handler struct {
-	opts   Options
+	// The options with their defaults filled in. SetLimits replaces them as a whole and
+	// never changes them in place, so a session reads the ones it started with, lock-free.
+	opts   atomic.Pointer[Options]
 	counts counters
 }
 
 var _ transport.Handler = (*Handler)(nil)
 
+// Off is what Limits reports for a time limit that is turned off.
+const Off time.Duration = -1
+
+// Limits are the options of a Handler that SetLimits can change while it serves. They read
+// as the fields of Options with the same names: zero is the default, and a negative
+// duration turns its limit off.
+type Limits struct {
+	MaxFrameSize     int
+	ConnectTimeout   time.Duration
+	HeartbeatSend    time.Duration
+	HeartbeatReceive time.Duration
+	MaxSubscriptions int
+}
+
 // NewHandler returns a Handler with the given options.
 func NewHandler(opts Options) *Handler {
-	if opts.MaxFrameSize == 0 {
-		opts.MaxFrameSize = 1 << 20
-	}
-	opts.ConnectTimeout = orDefault(opts.ConnectTimeout, 10*time.Second)
-	opts.HeartbeatSend = min(orDefault(opts.HeartbeatSend, time.Second), maxHeartbeat)
-	opts.HeartbeatReceive = min(orDefault(opts.HeartbeatReceive, time.Second), maxHeartbeat)
 	if opts.ServerName == "" {
 		opts.ServerName = "gaebolg"
 	}
@@ -90,10 +101,57 @@ func NewHandler(opts Options) *Handler {
 	if opts.Gateway == nil {
 		opts.Gateway = dispatch.NewGateway(dispatch.Options{})
 	}
+	h := &Handler{}
+	h.opts.Store(withLimits(opts, Limits{
+		MaxFrameSize:     opts.MaxFrameSize,
+		ConnectTimeout:   opts.ConnectTimeout,
+		HeartbeatSend:    opts.HeartbeatSend,
+		HeartbeatReceive: opts.HeartbeatReceive,
+		MaxSubscriptions: opts.MaxSubscriptions,
+	}))
+	return h
+}
+
+// Limits returns the limits in effect, with their defaults filled in and Off for a time
+// limit that is turned off. SetLimits takes them back unchanged.
+func (h *Handler) Limits() Limits {
+	opts := h.opts.Load()
+	off := func(d time.Duration) time.Duration {
+		if d == 0 {
+			return Off
+		}
+		return d
+	}
+	return Limits{
+		MaxFrameSize:     opts.MaxFrameSize,
+		ConnectTimeout:   off(opts.ConnectTimeout),
+		HeartbeatSend:    off(opts.HeartbeatSend),
+		HeartbeatReceive: off(opts.HeartbeatReceive),
+		MaxSubscriptions: opts.MaxSubscriptions,
+	}
+}
+
+// SetLimits changes the limits of the sessions that start from now on. A session keeps
+// the limits it started with until it ends.
+func (h *Handler) SetLimits(l Limits) {
+	h.opts.Store(withLimits(*h.opts.Load(), l))
+}
+
+// withLimits returns opts with the limits l, their defaults filled in. Every field it sets
+// comes from l, so two SetLimits that race cannot mix their limits.
+func withLimits(opts Options, l Limits) *Options {
+	opts.MaxFrameSize = l.MaxFrameSize
+	if opts.MaxFrameSize == 0 {
+		opts.MaxFrameSize = 1 << 20
+	}
+	opts.ConnectTimeout = orDefault(l.ConnectTimeout, 10*time.Second)
+	opts.HeartbeatSend = min(orDefault(l.HeartbeatSend, time.Second), maxHeartbeat)
+	opts.HeartbeatReceive = min(orDefault(l.HeartbeatReceive, time.Second), maxHeartbeat)
+	opts.MaxSubscriptions = l.MaxSubscriptions
 	if opts.MaxSubscriptions == 0 {
 		opts.MaxSubscriptions = 1000
 	}
-	return &Handler{opts: opts}
+	return &opts
 }
 
 // orDefault turns the two special values of an option into what the session works with:
@@ -116,14 +174,15 @@ func (h *Handler) Serve(ctx context.Context, c *transport.Conn) error {
 // ServeConn reads frames from c and answers them until the client disconnects, an ERROR
 // frame ends the session, or the connection closes.
 func (h *Handler) ServeConn(_ context.Context, c Conn) error {
+	opts := h.opts.Load()
 	s := &session{
-		opts:   &h.opts,
+		opts:   opts,
 		counts: &h.counts,
 		c:      c,
-		d:      NewDecoderSize(c, h.opts.MaxFrameSize),
+		d:      NewDecoderSize(c, opts.MaxFrameSize),
 		id:     rand.Text()[:sessionIDLen],
 	}
-	s.log = h.opts.Logger.With("session", s.id, "remote", c.RemoteAddr())
+	s.log = opts.Logger.With("session", s.id, "remote", c.RemoteAddr())
 	defer s.ping.stop()
 	defer s.unsubscribeAll()
 	defer func() {

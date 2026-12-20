@@ -65,9 +65,9 @@ type route struct {
 // Gateway takes the messages clients send and hands each one to the queue of its
 // destination in its group. Its methods may be called from many goroutines at once.
 type Gateway struct {
-	opts   Options
 	counts counters
 	mu     sync.Mutex
+	opts   Options          // what new queues get, with the defaults filled in
 	queues map[route]*queue // only routes that have subscribers
 	closed bool
 	wg     sync.WaitGroup // one count per queue goroutine, including those of queues Cancel closed
@@ -85,13 +85,35 @@ type Subscription struct {
 // NewGateway returns a Gateway with no subscriptions. A MaxPendingBytes of 0 or less is no
 // limit, and a ResumePendingBytes not above 0 and below MaxPendingBytes is the default.
 func NewGateway(opts Options) *Gateway {
+	return &Gateway{opts: withDefaults(opts), queues: make(map[route]*queue)}
+}
+
+// Options returns the options that queues made from now on get, with the defaults filled
+// in. SetOptions takes them back unchanged.
+func (g *Gateway) Options() Options {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.opts
+}
+
+// SetOptions changes the options of the queues made from now on, and reads opts as
+// NewGateway does. A queue keeps the options it was made with: a destination gets a queue
+// with its first subscriber and loses it with its last.
+func (g *Gateway) SetOptions(opts Options) {
+	opts = withDefaults(opts)
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.opts = opts
+}
+
+func withDefaults(opts Options) Options {
 	if opts.MaxPendingBytes <= 0 {
 		opts.MaxPendingBytes, opts.ResumePendingBytes = 0, 0
 	} else if opts.ResumePendingBytes <= 0 || opts.ResumePendingBytes >= opts.MaxPendingBytes {
 		// At least one byte below the limit, even for a tiny one.
 		opts.ResumePendingBytes = opts.MaxPendingBytes - max(1, opts.MaxPendingBytes/4)
 	}
-	return &Gateway{opts: opts, queues: make(map[route]*queue)}
+	return opts
 }
 
 // Subscribe has s given the messages dispatched to destination in group from now on. An
@@ -141,8 +163,9 @@ func (sub *Subscription) Cancel() {
 // Dispatch queues m for every subscriber of its destination in its group and returns
 // without waiting for them. A message nobody subscribed to is dropped, and a subscriber
 // that skips m does not stop the others. It returns ErrQueueFull or ErrMessageTooLarge
-// when m is over the limits in Options, ErrClosed after Close, and an error for an invalid
-// group or destination.
+// when m is over the limits of the queue of its destination, or over those a new queue
+// would get when it has none; ErrClosed after Close; and an error for an invalid group or
+// destination.
 func (g *Gateway) Dispatch(m Message) error {
 	r, err := newRoute(m.Group, m.Destination)
 	if err != nil {
@@ -151,15 +174,18 @@ func (g *Gateway) Dispatch(m Message) error {
 	m.Group = r.group
 	g.counts.received.Add(1)
 
-	if limit := g.opts.MaxPendingBytes; limit > 0 && len(m.Body) > limit {
+	g.mu.Lock()
+	closed, q, limit := g.closed, g.queues[r], g.opts.MaxPendingBytes
+	g.mu.Unlock()
+
+	// Too large is about the message alone, so it is refused even with no subscriber.
+	if q != nil {
+		limit = q.maxBytes
+	}
+	if limit > 0 && len(m.Body) > limit {
 		g.counts.refusedTooLarge.Add(1)
 		return ErrMessageTooLarge
 	}
-
-	g.mu.Lock()
-	closed, q := g.closed, g.queues[r]
-	g.mu.Unlock()
-
 	if closed {
 		g.counts.refusedClosed.Add(1)
 		return ErrClosed
