@@ -29,7 +29,8 @@
 // Clients speak STOMP over TCP, or over WebSocket when [Config.WebSocketPath] is set. With
 // [Config.MonitorAddr], the server also serves its state as JSON over HTTP.
 // [Server.UpdateSettings] changes the log level and the limits for new connections and
-// queues while the server runs; the changes are held in memory only.
+// queues while the server runs, and [Server.UpdateQueue] pauses one destination or gives
+// it limits of its own; the changes are held in memory only.
 package gaebolg
 
 import (

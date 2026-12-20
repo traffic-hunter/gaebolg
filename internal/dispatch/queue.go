@@ -23,11 +23,12 @@ import (
 // goroutine of its own, so a slow subscriber holds up only its own destination. It lives
 // while the route has subscribers.
 type queue struct {
-	maxBytes    int // 0 is no limit
-	resumeBytes int
-	counts      *counters // of the Gateway
+	counts *counters // of the Gateway
 
 	mu           sync.Mutex // guards the fields below
+	paused       bool
+	maxBytes     int // 0 is no limit
+	resumeBytes  int
 	pending      []Message
 	messages     int  // messages not yet given to every subscriber
 	pendingBytes int  // Body bytes of those messages
@@ -41,24 +42,33 @@ type queue struct {
 	done chan struct{} // closed by close
 }
 
-func newQueue(maxBytes, resumeBytes int, counts *counters) *queue {
+func newQueue(p Policy, counts *counters) *queue {
 	return &queue{
-		maxBytes:    maxBytes,
-		resumeBytes: resumeBytes,
 		counts:      counts,
+		paused:      p.Paused,
+		maxBytes:    p.MaxPendingBytes,
+		resumeBytes: p.ResumePendingBytes,
 		wake:        make(chan struct{}, 1),
 		done:        make(chan struct{}),
 	}
 }
 
-// push adds m to the queue, or returns ErrQueueFull. A queue that is closed drops m: its
-// last subscriber is gone.
+// push adds m to the queue, or returns ErrMessageTooLarge, ErrPaused or ErrQueueFull. A
+// queue that is closed drops m: its last subscriber is gone.
 func (q *queue) push(m Message) error {
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
 		q.counts.dropped.Add(1)
 		return nil
+	}
+	if q.maxBytes > 0 && len(m.Body) > q.maxBytes {
+		q.mu.Unlock()
+		return ErrMessageTooLarge
+	}
+	if q.paused {
+		q.mu.Unlock()
+		return ErrPaused
 	}
 	if q.maxBytes > 0 && (q.full || q.pendingBytes+len(m.Body) > q.maxBytes) {
 		// A queue that already holds no more than resumeBytes refuses only m and does not
@@ -90,6 +100,47 @@ func (q *queue) release(n int) {
 	if q.full && q.pendingBytes <= q.resumeBytes {
 		q.full = false
 	}
+}
+
+// policy returns the policy the queue runs by.
+func (q *queue) policy() Policy {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return Policy{Paused: q.paused, MaxPendingBytes: q.maxBytes, ResumePendingBytes: q.resumeBytes}
+}
+
+// setPolicy has the queue run by p from now on. Over the new limit the queue is full, and
+// at or below the new resume it is not.
+func (q *queue) setPolicy(p Policy) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.paused, q.maxBytes, q.resumeBytes = p.Paused, p.MaxPendingBytes, p.ResumePendingBytes
+	switch {
+	case q.maxBytes == 0 || q.pendingBytes <= q.resumeBytes:
+		q.full = false
+	case q.pendingBytes > q.maxBytes:
+		q.full = true
+	}
+}
+
+// purge drops the messages run has not taken up yet and returns how many it dropped and
+// their Body bytes.
+func (q *queue) purge() (messages, bytes int) {
+	q.mu.Lock()
+	for _, m := range q.pending {
+		bytes += len(m.Body)
+	}
+	messages = len(q.pending)
+	q.pending = nil
+	q.messages -= messages
+	q.pendingBytes -= bytes
+	if q.full && q.pendingBytes <= q.resumeBytes {
+		q.full = false
+	}
+	q.mu.Unlock()
+
+	q.counts.purged.Add(uint64(messages))
+	return messages, bytes
 }
 
 // add adds sub to the subscribers.
@@ -171,5 +222,6 @@ func (q *queue) stats(r route) QueueStats {
 		MaxPendingBytes:    q.maxBytes,
 		ResumePendingBytes: q.resumeBytes,
 		Full:               q.full,
+		Paused:             q.paused,
 	}
 }

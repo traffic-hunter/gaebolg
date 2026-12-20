@@ -1,0 +1,4 @@
+  queue                b-team /orders/eu
+  state                paused
+  max pending bytes    65536 (64.0KiB)
+  resume pending bytes 49152 (48.0KiB)

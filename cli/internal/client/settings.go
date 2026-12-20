@@ -21,8 +21,9 @@ import (
 	"net/http"
 )
 
-// ErrNoChange is returned by UpdateSettings for a change that names no setting.
-var ErrNoChange = errors.New("no setting to change")
+// ErrNoChange is returned by UpdateSettings and UpdateQueue for a change that names
+// nothing to change.
+var ErrNoChange = errors.New("nothing to change")
 
 // Settings are the settings of the server that can change while it runs. Durations and
 // the log level are kept as the server writes them, such as "10s", "off" and "INFO".

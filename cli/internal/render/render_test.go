@@ -62,8 +62,8 @@ func snapshot() client.Snapshot {
 		Connections: client.Connections{Current: 3, Accepted: 10, Closed: 7, Sessions: 2, Subscriptions: 4},
 		SendQueues:  client.SendQueues{PendingBytes: 2048, NotWritable: 1},
 		Dispatch: client.Dispatch{
-			Received: 1200, Queued: 1100, Dropped: 40, RefusedFull: 30, RefusedTooLarge: 20, RefusedClosed: 10,
-			Delivered: 2100, Skipped: 5,
+			Received: 1206, Queued: 1100, Dropped: 40, RefusedFull: 30, RefusedTooLarge: 20, RefusedClosed: 10,
+			RefusedPaused: 6, Purged: 12, Delivered: 2100, Skipped: 5,
 		},
 		Stomp: client.Stomp{ErrorsSent: map[string]uint64{"3200": 2, "2000": 1}},
 		Queues: []client.Queue{
@@ -72,13 +72,14 @@ func snapshot() client.Snapshot {
 			{Group: "default", Destination: "/orders/with/a/rather/long/destination/name", Subscribers: 2,
 				Messages: 3, PendingBytes: 900},
 			{Group: "default", Destination: "/audit", Subscribers: 0, Messages: 1500, PendingBytes: 700 << 10,
-				MaxPendingBytes: 1 << 20, ResumePendingBytes: 3 << 18},
+				MaxPendingBytes: 1 << 20, ResumePendingBytes: 3 << 18, Custom: true},
+			{Group: "team-a", Destination: "/quotes", Paused: true, Custom: true},
 		},
 	}
 }
 
 func rates() *Rates {
-	return &Rates{Received: 120, Queued: 110, Delivered: 210.5, Dropped: 0, Refused: 1.25, Skipped: 0}
+	return &Rates{Received: 120, Queued: 110, Delivered: 210.5, Dropped: 0, Refused: 1.25, Purged: 0.5, Skipped: 0}
 }
 
 func TestDashboard(t *testing.T) {
@@ -99,7 +100,62 @@ func TestDashboard(t *testing.T) {
 			var b bytes.Buffer
 			Dashboard(&b, snapshot(), tc.rates, tc.view, "127.0.0.1:7777", Options{Group: tc.group})
 			golden(t, tc.name, b.String())
+			checkWidth(t, b.String())
 		})
+	}
+}
+
+// checkWidth checks that no line of out is wider than the dashboard.
+func checkWidth(t *testing.T, out string) {
+	t.Helper()
+	for line := range strings.Lines(out) {
+		if n := len([]rune(strings.TrimRight(line, "\n"))); n > width {
+			t.Errorf("a line is %d characters, wider than %d: %q", n, width, line)
+		}
+	}
+}
+
+func TestQueuePolicy(t *testing.T) {
+	tests := []struct {
+		name               string
+		group, destination string
+		p                  client.QueuePolicy
+	}{
+		{"queue-policy", "b-team", "/orders/eu", client.QueuePolicy{Paused: true, MaxPendingBytes: 65536,
+			ResumePendingBytes: 49152}},
+		{"queue-policy-defaults", "", "/orders", client.QueuePolicy{}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var b bytes.Buffer
+			QueuePolicy(&b, tc.group, tc.destination, tc.p, Options{})
+			golden(t, tc.name, b.String())
+			checkWidth(t, b.String())
+
+			var colored bytes.Buffer
+			QueuePolicy(&colored, tc.group, tc.destination, tc.p, Options{Color: true})
+			if !strings.Contains(colored.String(), "\033[") {
+				t.Error("no escape codes with color")
+			}
+		})
+	}
+}
+
+func TestPurged(t *testing.T) {
+	for _, tc := range []struct {
+		group string
+		p     client.Purged
+		want  string
+	}{
+		{"b-team", client.Purged{Messages: 12, Bytes: 4096}, "Purged 12 messages, 4.0KiB, from b-team /orders.\n"},
+		{"", client.Purged{Messages: 1, Bytes: 3}, "Purged 1 message, 3B, from default /orders.\n"},
+		{"", client.Purged{}, "Purged nothing from default /orders: no message was waiting.\n"},
+	} {
+		var b bytes.Buffer
+		Purged(&b, tc.group, "/orders", tc.p, Options{})
+		if got := b.String(); got != tc.want {
+			t.Errorf("Purged(%+v) = %q, want %q", tc.p, got, tc.want)
+		}
 	}
 }
 

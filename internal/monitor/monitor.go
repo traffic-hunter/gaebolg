@@ -76,6 +76,8 @@ type Dispatch struct {
 	RefusedFull     uint64 `json:"refusedFull"`
 	RefusedTooLarge uint64 `json:"refusedTooLarge"`
 	RefusedClosed   uint64 `json:"refusedClosed"`
+	RefusedPaused   uint64 `json:"refusedPaused"`
+	Purged          uint64 `json:"purged"`    // dropped by a purge of their queue
 	Delivered       uint64 `json:"delivered"` // one per subscriber that took a message
 	Skipped         uint64 `json:"skipped"`   // one per subscriber too slow to take it
 }
@@ -85,7 +87,8 @@ type Stomp struct {
 	ErrorsSent map[string]uint64 `json:"errorsSent"`
 }
 
-// Queue is what the queue of one destination holds.
+// Queue is what the queue of one destination holds. A destination with a policy of its own
+// and no subscribers has no queue, and holds nothing.
 type Queue struct {
 	Group              string `json:"group"`
 	Destination        string `json:"destination"`
@@ -95,6 +98,8 @@ type Queue struct {
 	MaxPendingBytes    int    `json:"maxPendingBytes"` // 0 is no limit
 	ResumePendingBytes int    `json:"resumePendingBytes"`
 	Full               bool   `json:"full"`
+	Paused             bool   `json:"paused"` // refusing every message sent to the destination
+	Custom             bool   `json:"custom"` // runs by a policy of its own rather than the settings
 }
 
 // Source is the server the handler reports on.
@@ -110,11 +115,23 @@ type Source interface {
 	// settings are not valid, and nothing changed. from is the address the request came
 	// from, for the log.
 	UpdateSettings(change func(*Settings), from string) (Settings, error)
+	// UpdateQueue calls change with the policy in effect for destination in group, gives
+	// the destination the policy change leaves as its own, and returns it. An error means
+	// the group, the destination or the policy is not valid, and nothing changed. An empty
+	// group is the default one.
+	UpdateQueue(group, destination string, change func(*QueuePolicy), from string) (QueuePolicy, error)
+	// ResetQueue takes away the policy of destination in group and returns the one then in
+	// effect. An error means the group or the destination is not valid.
+	ResetQueue(group, destination, from string) (QueuePolicy, error)
+	// PurgeQueue drops the messages waiting in the queue of destination in group. It
+	// returns ErrNoQueue for a destination without subscribers, and another error for an
+	// invalid group or destination.
+	PurgeQueue(group, destination, from string) (Purged, error)
 }
 
 // NewHandler returns the HTTP handler of the monitor. With a token, every request must
 // carry it as "Authorization: Bearer <token>"; without one, the monitor is open to anyone
-// who can reach it, but only for reading: a PATCH of the settings gets 403.
+// who can reach it, but only for reading: a request that changes something gets 403.
 func NewHandler(src Source, token string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /monitor/health", func(w http.ResponseWriter, r *http.Request) {
@@ -138,6 +155,9 @@ func NewHandler(src Source, token string) http.Handler {
 		writeJSON(w, http.StatusOK, src.Settings())
 	})
 	mux.HandleFunc("PATCH /monitor/settings", patchSettings(src, token))
+	mux.HandleFunc("PATCH /monitor/queues", patchQueue(src, token))
+	mux.HandleFunc("DELETE /monitor/queues", resetQueue(src, token))
+	mux.HandleFunc("POST /monitor/queues/purge", purgeQueue(src, token))
 	if token == "" {
 		return mux
 	}

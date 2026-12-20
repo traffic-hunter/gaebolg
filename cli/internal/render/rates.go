@@ -22,7 +22,8 @@ type Rates struct {
 	Queued    float64
 	Delivered float64
 	Dropped   float64
-	Refused   float64 // full, too large and closing together
+	Refused   float64 // full, too large, closing and paused together
+	Purged    float64
 	Skipped   float64
 }
 
@@ -41,6 +42,7 @@ func RatesBetween(prev, cur client.Snapshot) *Rates {
 		{p.Delivered, c.Delivered},
 		{p.Dropped, c.Dropped},
 		{refused(p), refused(c)},
+		{p.Purged, c.Purged},
 		{p.Skipped, c.Skipped},
 	}
 	var per [len(pairs)]float64
@@ -56,10 +58,11 @@ func RatesBetween(prev, cur client.Snapshot) *Rates {
 		Delivered: per[2],
 		Dropped:   per[3],
 		Refused:   per[4],
-		Skipped:   per[5],
+		Purged:    per[5],
+		Skipped:   per[6],
 	}
 }
 
 func refused(d client.Dispatch) uint64 {
-	return d.RefusedFull + d.RefusedTooLarge + d.RefusedClosed
+	return d.RefusedFull + d.RefusedTooLarge + d.RefusedClosed + d.RefusedPaused
 }

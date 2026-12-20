@@ -239,6 +239,23 @@ func TestSendToFullQueue(t *testing.T) {
 	checkMessageID(t, f, session, 2)
 }
 
+func TestSendToPausedDestination(t *testing.T) {
+	addr, g := startGateway(t, Options{}, dispatch.Options{})
+	if _, _, err := g.SetPolicy("teamA", "/orders", func(p *dispatch.Policy) error {
+		p.Paused = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c := dial(t, addr)
+	session := connectAs(c)
+
+	c.write("SEND\ndestination:/orders\ngroup:teamA\n\nhello\x00")
+	f := c.expectError("1001 Queue paused",
+		"Dispatcher queue refused the message. group=teamA, destination=/orders, reason=PAUSED")
+	checkMessageID(t, f, session, 1)
+}
+
 func TestSendAfterGatewayClosed(t *testing.T) {
 	addr, g := startGateway(t, Options{}, dispatch.Options{})
 	c := dial(t, addr)
