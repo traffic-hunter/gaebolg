@@ -11,12 +11,9 @@ release promises, and priorities may change as the work goes on.
   frame codec, STOMP sessions, and in-memory dispatch (a queue for each
   destination with subscribers, fanout delivery, an optional byte limit for
   each queue). The root `gaebolg` package puts them together, so the server
-  delivers messages over TCP, TLS, and WebSocket.
+  delivers messages over TCP, TLS, and WebSocket. The `gaebolg` command reads
+  its settings from a YAML file.
 - Not done: everything below.
-
-## Toward a complete server
-
-- A settings file for the server.
 
 ## Client compatibility
 

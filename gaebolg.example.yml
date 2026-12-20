@@ -1,0 +1,47 @@
+# Settings for the gaebolg command: gaebolg -config gaebolg.yml
+#
+# Every key is optional. A key that is not here keeps the default shown, and a
+# key Gaebolg does not know is an error. -addr and -websocket-path, when given,
+# win over this file.
+
+# The TCP address to listen on.
+addr: ":61613"
+
+# Serve STOMP over WebSocket instead of plain TCP. Clients upgrade at the path
+# (default "/"); a request for any other path gets 404.
+#websocket:
+#  path: /stomp
+
+# Speak TLS with this certificate and key, both PEM files. Leave the block out
+# for plain connections.
+#tls:
+#  cert-file: /etc/gaebolg/tls.crt
+#  key-file: /etc/gaebolg/tls.key
+
+stomp:
+  # The largest frame a client may send, in bytes.
+  max-frame-size: 1048576
+  # Durations take a unit (500ms, 10s, 1m), or "off".
+  # The time a client has to send CONNECT after it connects.
+  connect-timeout: 10s
+  # The shortest interval at which the server sends heartbeats.
+  heartbeat-send: 1s
+  # The interval at which clients are asked to send heartbeats. A client that
+  # stays silent for twice the agreed interval is disconnected.
+  heartbeat-receive: 1s
+  # The most subscriptions a client may hold at once.
+  max-subscriptions: 1000
+
+dispatch:
+  # The most message bytes the queue of one destination holds before SEND is
+  # refused. 0 is no limit.
+  max-pending-bytes: 0
+  # A queue that ran full refuses SEND until it falls to this many bytes. 0 is
+  # 3/4 of max-pending-bytes.
+  resume-pending-bytes: 0
+
+log:
+  # debug, info, warn or error.
+  level: info
+  # text or json. Logs go to standard error.
+  format: text

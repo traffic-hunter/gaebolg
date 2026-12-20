@@ -16,9 +16,11 @@
 //
 // Usage:
 //
-//	gaebolg [-addr host:port] [-websocket-path /path]
+//	gaebolg [-config file] [-addr host:port] [-websocket-path /path]
 //
-// With -websocket-path, clients speak STOMP over WebSocket and upgrade at that path.
+// -config reads the settings from a YAML file; see package internal/config for its keys.
+// -addr and -websocket-path, when given, win over the file. With a WebSocket path, clients
+// speak STOMP over WebSocket and upgrade at that path.
 //
 // It serves until it gets an interrupt or a termination signal, then closes the
 // connections and exits.
@@ -28,6 +30,7 @@ import (
 	"context"
 	"errors"
 	"flag"
+	"fmt"
 	"log/slog"
 	"os"
 	"os/signal"
@@ -35,17 +38,24 @@ import (
 	"time"
 
 	"github.com/traffic-hunter/gaebolg"
+	"github.com/traffic-hunter/gaebolg/internal/config"
 )
 
 // shutdownTimeout is how long the connections get to finish once a signal arrives.
 const shutdownTimeout = 10 * time.Second
 
 func main() {
-	addr := flag.String("addr", ":61613", "TCP address to listen on")
-	wsPath := flag.String("websocket-path", "", "serve STOMP over WebSocket at this path instead of plain TCP")
-	flag.Parse()
+	cfg, err := settings(os.Args[1:])
+	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if err != nil {
+		slog.Error("could not read the settings", "err", err)
+		os.Exit(2)
+	}
+	slog.SetDefault(cfg.Logger)
 
-	srv, err := gaebolg.New(gaebolg.Config{Addr: *addr, WebSocketPath: *wsPath})
+	srv, err := gaebolg.New(cfg)
 	if err != nil {
 		slog.Error("could not start", "err", err)
 		os.Exit(1)
@@ -64,7 +74,7 @@ func main() {
 		stopped <- srv.Shutdown(ctx)
 	}()
 
-	slog.Info("listening", "addr", *addr, "websocket-path", *wsPath)
+	slog.Info("listening", "addr", cfg.Addr, "websocket-path", cfg.WebSocketPath, "tls", cfg.TLSConfig != nil)
 	if err := srv.ListenAndServe(); !errors.Is(err, gaebolg.ErrServerClosed) {
 		slog.Error("stopped serving", "err", err)
 		os.Exit(1)
@@ -73,4 +83,44 @@ func main() {
 		slog.Error("did not shut down cleanly", "err", err)
 		os.Exit(1)
 	}
+}
+
+// settings reads the settings file named by -config, if any, and lays the flags that were
+// given over it.
+func settings(args []string) (gaebolg.Config, error) {
+	fs := flag.NewFlagSet("gaebolg", flag.ContinueOnError)
+	path := fs.String("config", "", "read the settings from this YAML file")
+	addr := fs.String("addr", ":61613", "TCP address to listen on")
+	wsPath := fs.String("websocket-path", "", "serve STOMP over WebSocket at this path instead of plain TCP")
+	if err := fs.Parse(args); err != nil {
+		return gaebolg.Config{}, err
+	}
+	if fs.NArg() > 0 {
+		return gaebolg.Config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+	}
+
+	var cfg gaebolg.Config
+	var err error
+	if *path != "" {
+		cfg, err = config.Load(*path)
+	} else {
+		cfg, err = config.Parse(nil)
+	}
+	if err != nil {
+		return gaebolg.Config{}, err
+	}
+
+	fs.Visit(func(f *flag.Flag) {
+		switch f.Name {
+		case "addr":
+			cfg.Addr = *addr
+		case "websocket-path":
+			cfg.WebSocketPath = *wsPath
+		}
+	})
+	// The flag's default is the server's, and having it here puts the address in the log.
+	if cfg.Addr == "" {
+		cfg.Addr = *addr
+	}
+	return cfg, nil
 }
