@@ -16,11 +16,12 @@
 //
 // Usage:
 //
-//	gaebolg [-config file] [-addr host:port] [-websocket-path /path]
+//	gaebolg [-config file] [-addr host:port] [-websocket-path /path] [-banner=false]
 //
 // -config reads the settings from a YAML file; see package internal/config for its keys.
 // -addr and -websocket-path, when given, win over the file. With a WebSocket path, clients
-// speak STOMP over WebSocket and upgrade at that path.
+// speak STOMP over WebSocket and upgrade at that path. -banner=false leaves out the
+// banner printed at start.
 //
 // It serves until it gets an interrupt or a termination signal, then closes the
 // connections and exits.
@@ -45,7 +46,7 @@ import (
 const shutdownTimeout = 10 * time.Second
 
 func main() {
-	cfg, err := settings(os.Args[1:])
+	cfg, showBanner, err := settings(os.Args[1:])
 	if errors.Is(err, flag.ErrHelp) {
 		return
 	}
@@ -54,6 +55,9 @@ func main() {
 		os.Exit(2)
 	}
 	slog.SetDefault(cfg.Logger)
+	if showBanner {
+		printBanner(os.Stdout, version(), colorful(os.Stdout))
+	}
 
 	srv, err := gaebolg.New(cfg)
 	if err != nil {
@@ -86,17 +90,18 @@ func main() {
 }
 
 // settings reads the settings file named by -config, if any, and lays the flags that were
-// given over it.
-func settings(args []string) (gaebolg.Config, error) {
+// given over it. It also reports whether to print the banner.
+func settings(args []string) (gaebolg.Config, bool, error) {
 	fs := flag.NewFlagSet("gaebolg", flag.ContinueOnError)
 	path := fs.String("config", "", "read the settings from this YAML file")
 	addr := fs.String("addr", ":61613", "TCP address to listen on")
 	wsPath := fs.String("websocket-path", "", "serve STOMP over WebSocket at this path instead of plain TCP")
+	showBanner := fs.Bool("banner", true, "print the banner at start")
 	if err := fs.Parse(args); err != nil {
-		return gaebolg.Config{}, err
+		return gaebolg.Config{}, false, err
 	}
 	if fs.NArg() > 0 {
-		return gaebolg.Config{}, fmt.Errorf("unexpected argument %q", fs.Arg(0))
+		return gaebolg.Config{}, false, fmt.Errorf("unexpected argument %q", fs.Arg(0))
 	}
 
 	var cfg gaebolg.Config
@@ -107,7 +112,7 @@ func settings(args []string) (gaebolg.Config, error) {
 		cfg, err = config.Parse(nil)
 	}
 	if err != nil {
-		return gaebolg.Config{}, err
+		return gaebolg.Config{}, false, err
 	}
 
 	fs.Visit(func(f *flag.Flag) {
@@ -122,5 +127,5 @@ func settings(args []string) (gaebolg.Config, error) {
 	if cfg.Addr == "" {
 		cfg.Addr = *addr
 	}
-	return cfg, nil
+	return cfg, *showBanner, nil
 }

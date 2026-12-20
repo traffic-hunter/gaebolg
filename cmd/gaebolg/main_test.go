@@ -44,7 +44,7 @@ func TestSettings(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			cfg, err := settings(tt.args)
+			cfg, _, err := settings(tt.args)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -57,7 +57,7 @@ func TestSettings(t *testing.T) {
 		})
 	}
 
-	cfg, err := settings([]string{"-config", path, "-addr", ":7001"})
+	cfg, _, err := settings([]string{"-config", path, "-addr", ":7001"})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -67,13 +67,13 @@ func TestSettings(t *testing.T) {
 }
 
 func TestSettingsErrors(t *testing.T) {
-	if _, err := settings([]string{"-config", filepath.Join(t.TempDir(), "missing.yml")}); !errors.Is(err, fs.ErrNotExist) {
+	if _, _, err := settings([]string{"-config", filepath.Join(t.TempDir(), "missing.yml")}); !errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("a missing file: got %v, want fs.ErrNotExist", err)
 	}
-	if _, err := settings([]string{"-no-such-flag"}); err == nil {
+	if _, _, err := settings([]string{"-no-such-flag"}); err == nil {
 		t.Error("an unknown flag: got no error")
 	}
-	if _, err := settings([]string{"extra"}); err == nil {
+	if _, _, err := settings([]string{"extra"}); err == nil {
 		t.Error("an argument that is not a flag: got no error")
 	}
 }
