@@ -68,7 +68,7 @@ func TestHelp(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit status %d, stderr %q", code, errOut)
 	}
-	for _, want := range []string{"monitor", "queue", "version", "GAEBOLG_MONITOR_TOKEN"} {
+	for _, want := range []string{"monitor", "queue", "settings", "version", "GAEBOLG_MONITOR_TOKEN"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("help does not mention %s:\n%s", want, out)
 		}

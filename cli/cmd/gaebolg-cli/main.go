@@ -12,12 +12,15 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Gaebolg-cli looks at a running Gaebolg server through its monitor.
+// Gaebolg-cli looks at a running Gaebolg server, and changes its settings, through its
+// monitor.
 //
 // Usage:
 //
 //	gaebolg-cli [monitor] [--addr host:port] [--token t] [--view overview|queues|runtime] [--once]
 //	gaebolg-cli queue list [--group g]
+//	gaebolg-cli settings
+//	gaebolg-cli settings set [--log-level l] [--max-subscriptions n] [--connect-timeout 10s|off] ...
 //	gaebolg-cli version
 //
 // The token can also come from GAEBOLG_MONITOR_TOKEN. Run gaebolg-cli --help for every flag.

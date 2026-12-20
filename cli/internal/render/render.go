@@ -52,7 +52,7 @@ type Options struct {
 // Dashboard writes view of the snapshot s, taken from the monitor at addr. rates is nil
 // when there is no earlier snapshot to compare with.
 func Dashboard(w io.Writer, s client.Snapshot, rates *Rates, view View, addr string, o Options) {
-	header(w, addr, o)
+	header(w, "Gaebolg Monitor", addr, o)
 	meta(w, s, view, o)
 	switch view {
 	case ViewQueues:
@@ -76,7 +76,7 @@ func Dashboard(w io.Writer, s client.Snapshot, rates *Rates, view View, addr str
 
 // Error writes the dashboard of a monitor at addr that could not be read.
 func Error(w io.Writer, addr string, err error, o Options) {
-	header(w, addr, o)
+	header(w, "Gaebolg Monitor", addr, o)
 	section(w, "Connection", o)
 	fmt.Fprintf(w, "  %s %s\n", label("status", o), paint("unreachable", red, o))
 	fmt.Fprintf(w, "  %s %v\n", label("reason", o), err)
@@ -205,10 +205,10 @@ func heap(w io.Writer, r client.Runtime, barWidth int, o Options) {
 		meter(ratio(float64(r.HeapAlloc), float64(r.HeapSys)), barWidth, o), byteSize(r.HeapAlloc), byteSize(r.HeapSys))
 }
 
-func header(w io.Writer, addr string, o Options) {
+func header(w io.Writer, title, addr string, o Options) {
 	rule := paint(strings.Repeat("=", width), cyan, o)
 	fmt.Fprintln(w, rule)
-	fmt.Fprintf(w, "%s %s\n", paint(fmt.Sprintf("%-42s", "Gaebolg Monitor"), bold, o),
+	fmt.Fprintf(w, "%s %s\n", paint(fmt.Sprintf("%-42s", title), bold, o),
 		paint(fmt.Sprintf("%43s", truncateLeft(addr, 43)), muted, o))
 	fmt.Fprintln(w, rule)
 }

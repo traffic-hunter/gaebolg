@@ -157,3 +157,40 @@ func TestBanner(t *testing.T) {
 		t.Error("no escape codes with color")
 	}
 }
+
+func TestSettings(t *testing.T) {
+	tests := []struct {
+		name string
+		s    client.Settings
+	}{
+		{"settings", client.Settings{
+			Log: client.LogSettings{Level: "DEBUG"},
+			Stomp: client.StompSettings{MaxFrameSize: 65536, ConnectTimeout: "5s", HeartbeatSend: "2s",
+				HeartbeatReceive: "off", MaxSubscriptions: 50},
+			Dispatch: client.DispatchSettings{MaxPendingBytes: 1 << 20, ResumePendingBytes: 3 << 18},
+		}},
+		{"settings-defaults", client.Settings{
+			Log: client.LogSettings{Level: "INFO"},
+			Stomp: client.StompSettings{MaxFrameSize: 1 << 20, ConnectTimeout: "10s", HeartbeatSend: "1s",
+				HeartbeatReceive: "1s", MaxSubscriptions: 1000},
+		}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var b bytes.Buffer
+			Settings(&b, tc.s, "127.0.0.1:7777", Options{})
+			golden(t, tc.name, b.String())
+			for line := range strings.Lines(b.String()) {
+				if n := len([]rune(strings.TrimRight(line, "\n"))); n > width {
+					t.Errorf("a line is %d characters, wider than %d: %q", n, width, line)
+				}
+			}
+
+			var colored bytes.Buffer
+			Settings(&colored, tc.s, "127.0.0.1:7777", Options{Color: true})
+			if !strings.Contains(colored.String(), "\033[") {
+				t.Error("no escape codes with color")
+			}
+		})
+	}
+}

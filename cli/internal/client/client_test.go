@@ -29,9 +29,13 @@ import (
 	"time"
 )
 
-// fixture is a snapshot as the server writes it. The server's own tests check that it
-// matches what the server sends, so the two sides cannot drift apart unnoticed.
-const fixture = "../../../internal/monitor/testdata/snapshot.json"
+// The fixtures are a snapshot and the settings as the server writes them. The server's own
+// tests check that they match what the server sends, so the two sides cannot drift apart
+// unnoticed.
+const (
+	fixture         = "../../../internal/monitor/testdata/snapshot.json"
+	settingsFixture = "../../../internal/monitor/testdata/settings.json"
+)
 
 func readFixture(t *testing.T) []byte {
 	t.Helper()
@@ -40,6 +44,40 @@ func readFixture(t *testing.T) []byte {
 		t.Fatal(err)
 	}
 	return b
+}
+
+// checkFixture checks that T and the JSON in the file at path have the same keys.
+func checkFixture[T any](t *testing.T, path string) {
+	t.Helper()
+
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Every key of the fixture must have a field here...
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.DisallowUnknownFields()
+	var v T
+	if err := dec.Decode(&v); err != nil {
+		t.Fatalf("decode the fixture: %v", err)
+	}
+
+	// ...and every field here must have a key in the fixture.
+	again, err := json.Marshal(v)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got, want any
+	if err := json.Unmarshal(again, &got); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(raw, &want); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(got, want) {
+		t.Errorf("%T does not match the fixture:\n got %s\nwant %s", v, again, raw)
+	}
 }
 
 // serve starts a server that answers every request with status and body, and records
@@ -58,31 +96,11 @@ func serve(t *testing.T, status int, body string) (*httptest.Server, *atomic.Poi
 }
 
 func TestSnapshotMatchesTheFixture(t *testing.T) {
-	raw := readFixture(t)
+	checkFixture[Snapshot](t, fixture)
+}
 
-	// Every key of the fixture must have a field here...
-	dec := json.NewDecoder(bytes.NewReader(raw))
-	dec.DisallowUnknownFields()
-	var s Snapshot
-	if err := dec.Decode(&s); err != nil {
-		t.Fatalf("decode the fixture: %v", err)
-	}
-
-	// ...and every field here must have a key in the fixture.
-	again, err := json.Marshal(s)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got, want any
-	if err := json.Unmarshal(again, &got); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(raw, &want); err != nil {
-		t.Fatal(err)
-	}
-	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Snapshot does not match the fixture:\n got %s\nwant %s", again, raw)
-	}
+func TestSettingsMatchTheFixture(t *testing.T) {
+	checkFixture[Settings](t, settingsFixture)
 }
 
 func TestSnapshot(t *testing.T) {
