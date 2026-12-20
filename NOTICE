@@ -1,0 +1,6 @@
+Gaebolg
+Copyright 2026 traffic-hunter
+
+Gaebolg is the Go port of the server side of Titan
+(https://github.com/traffic-hunter/titan), a project of the same copyright
+holder that is licensed under the Apache License, Version 2.0.
