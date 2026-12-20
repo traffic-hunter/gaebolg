@@ -122,21 +122,21 @@ func (s *session) handle(f Frame) {
 // heartbeats, and sends CONNECTED.
 func (s *session) connect(f Frame) {
 	// A client that names no version speaks 1.0.
-	accept, ok := f.Header("accept-version")
+	accept, ok := f.Header(HeaderAcceptVersion)
 	if !ok {
 		accept = "1.0"
 	}
 	if !acceptsVersion(accept) {
 		e := codeUnsupportedVersion.frame(
 			fmt.Sprintf("Server speaks STOMP %s, client accepts %s", version, accept))
-		e.Headers = append(e.Headers, Header{"version", version})
+		e.Headers = append(e.Headers, Header{HeaderVersion, version})
 		s.rejectWith(f, e)
 		return
 	}
 
 	// A missing header counts as an empty value.
-	login, _ := f.Header("login")
-	passcode, _ := f.Header("passcode")
+	login, _ := f.Header(HeaderLogin)
+	passcode, _ := f.Header(HeaderPasscode)
 	if s.opts.Authenticate != nil && !s.opts.Authenticate(login, passcode) {
 		s.reject(f, codeAuthenticationFailed, "The login or passcode is wrong.")
 		return
@@ -144,7 +144,7 @@ func (s *session) connect(f Frame) {
 
 	// A client that sends no heart-beat header neither sends heartbeats nor wants them.
 	var clientSend, clientReceive time.Duration
-	if value, ok := f.Header("heart-beat"); ok {
+	if value, ok := f.Header(HeaderHeartBeat); ok {
 		var err error
 		clientSend, clientReceive, err = parseHeartbeat(value)
 		if err != nil {
@@ -166,10 +166,10 @@ func (s *session) connect(f Frame) {
 
 	s.connected = true
 	s.send(Frame{Command: Connected, Headers: []Header{
-		{"session", s.id},
-		{"version", version},
-		{"server", s.opts.ServerName},
-		{"heart-beat", formatHeartbeat(s.opts.HeartbeatSend, s.opts.HeartbeatReceive)},
+		{HeaderSession, s.id},
+		{HeaderVersion, version},
+		{HeaderServer, s.opts.ServerName},
+		{HeaderHeartBeat, formatHeartbeat(s.opts.HeartbeatSend, s.opts.HeartbeatReceive)},
 	}})
 	if sendEvery > 0 {
 		s.ping = startPinger(s.c, sendEvery)
@@ -192,8 +192,8 @@ func acceptsVersion(accept string) bool {
 
 // receipt sends the RECEIPT frame that f asks for, if it asks for one.
 func (s *session) receipt(f Frame) {
-	if id, ok := f.Header("receipt"); ok {
-		s.send(Frame{Command: Receipt, Headers: []Header{{"receipt-id", id}}})
+	if id, ok := f.Header(HeaderReceipt); ok {
+		s.send(Frame{Command: Receipt, Headers: []Header{{HeaderReceiptID, id}}})
 	}
 }
 
@@ -205,10 +205,10 @@ func (s *session) reject(f Frame, code errorCode, detail string) {
 // rejectWith answers f with the ERROR frame e and ends the session. In STOMP an ERROR
 // frame is always the last frame on its connection.
 func (s *session) rejectWith(f Frame, e Frame) {
-	if id, ok := f.Header("receipt"); ok {
-		e.Headers = append(e.Headers, Header{"receipt-id", id})
+	if id, ok := f.Header(HeaderReceipt); ok {
+		e.Headers = append(e.Headers, Header{HeaderReceiptID, id})
 	}
-	message, _ := e.Header("message")
+	message, _ := e.Header(HeaderMessage)
 	s.log.Warn("rejected the client; closing the connection",
 		"command", f.Command, "error", message, "detail", string(e.Body))
 

@@ -39,9 +39,9 @@ func (e errorCode) frame(detail string) Frame {
 	return Frame{
 		Command: Error,
 		Headers: []Header{
-			{"message", strconv.Itoa(e.number) + " " + e.text},
-			{"content-type", "text/plain"},
-			{"content-length", strconv.Itoa(len(detail))},
+			{HeaderMessage, strconv.Itoa(e.number) + " " + e.text},
+			{HeaderContentType, "text/plain"},
+			{HeaderContentLength, strconv.Itoa(len(detail))},
 		},
 		Body: []byte(detail),
 	}

@@ -48,9 +48,48 @@ func (c Command) valid() bool {
 	return false
 }
 
+// HeaderName names a header of a STOMP frame.
+type HeaderName string
+
+// The header names Titan uses. The decoder keeps these and drops every other one.
+const (
+	HeaderAcceptVersion HeaderName = "accept-version"
+	HeaderHost          HeaderName = "host"
+	HeaderLogin         HeaderName = "login"
+	HeaderPasscode      HeaderName = "passcode"
+	HeaderHeartBeat     HeaderName = "heart-beat"
+	HeaderVersion       HeaderName = "version"
+	HeaderSession       HeaderName = "session"
+	HeaderServer        HeaderName = "server"
+	HeaderDestination   HeaderName = "destination"
+	HeaderID            HeaderName = "id"
+	HeaderAck           HeaderName = "ack"
+	HeaderTransaction   HeaderName = "transaction"
+	HeaderReceipt       HeaderName = "receipt"
+	HeaderMessageID     HeaderName = "message-id"
+	HeaderSubscription  HeaderName = "subscription"
+	HeaderReceiptID     HeaderName = "receipt-id"
+	HeaderMessage       HeaderName = "message"
+	HeaderContentLength HeaderName = "content-length"
+	HeaderContentType   HeaderName = "content-type"
+	HeaderGroup         HeaderName = "group"
+)
+
+// known reports whether n is one of the header names the decoder keeps.
+func (n HeaderName) known() bool {
+	switch n {
+	case HeaderAcceptVersion, HeaderHost, HeaderLogin, HeaderPasscode, HeaderHeartBeat,
+		HeaderVersion, HeaderSession, HeaderServer, HeaderDestination, HeaderID, HeaderAck,
+		HeaderTransaction, HeaderReceipt, HeaderMessageID, HeaderSubscription,
+		HeaderReceiptID, HeaderMessage, HeaderContentLength, HeaderContentType, HeaderGroup:
+		return true
+	}
+	return false
+}
+
 // Header is one header line of a frame.
 type Header struct {
-	Name  string
+	Name  HeaderName
 	Value string
 }
 
@@ -63,7 +102,7 @@ type Frame struct {
 
 // Header returns the value of the first header called name. The second result tells a header
 // with an empty value from one that is not there.
-func (f Frame) Header(name string) (string, bool) {
+func (f Frame) Header(name HeaderName) (string, bool) {
 	for _, h := range f.Headers {
 		if h.Name == name {
 			return h.Value, true

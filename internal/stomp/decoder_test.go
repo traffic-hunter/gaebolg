@@ -507,7 +507,7 @@ func TestDecoderKeepsEveryHeaderTitanUses(t *testing.T) {
 			if err != nil {
 				t.Fatalf("ReadFrame returned %v", err)
 			}
-			checkFrame(t, got, Frame{Command: Send, Headers: []Header{{name, "0"}}})
+			checkFrame(t, got, Frame{Command: Send, Headers: []Header{{HeaderName(name), "0"}}})
 		})
 	}
 }

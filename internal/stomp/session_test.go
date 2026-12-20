@@ -157,7 +157,7 @@ func (c *client) expectClosed() {
 	}
 }
 
-func checkHeader(t *testing.T, f Frame, name, want string) {
+func checkHeader(t *testing.T, f Frame, name HeaderName, want string) {
 	t.Helper()
 
 	got, ok := f.Header(name)
@@ -168,7 +168,7 @@ func checkHeader(t *testing.T, f Frame, name, want string) {
 	}
 }
 
-func checkNoHeader(t *testing.T, f Frame, name string) {
+func checkNoHeader(t *testing.T, f Frame, name HeaderName) {
 	t.Helper()
 
 	if got, ok := f.Header(name); ok {

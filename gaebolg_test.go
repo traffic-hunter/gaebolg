@@ -97,7 +97,7 @@ func dial(t *testing.T, addr string) net.Conn {
 	return conn
 }
 
-func header(t *testing.T, f stomp.Frame, name string) string {
+func header(t *testing.T, f stomp.Frame, name stomp.HeaderName) string {
 	t.Helper()
 
 	v, ok := f.Header(name)
