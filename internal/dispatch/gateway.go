@@ -26,8 +26,12 @@ var (
 	ErrQueueFull = errors.New("dispatch: queue full")
 	// ErrMessageTooLarge is returned for a message larger than a queue may ever hold.
 	ErrMessageTooLarge = errors.New("dispatch: message too large")
+	// ErrPaused is returned for a message to a destination whose Policy pauses it.
+	ErrPaused = errors.New("dispatch: queue paused")
 	// ErrClosed is returned by a Gateway that is closed.
 	ErrClosed = errors.New("dispatch: gateway closed")
+	// ErrNoQueue is returned by Purge for a destination that has no subscribers.
+	ErrNoQueue = errors.New("dispatch: no queue")
 )
 
 // Options configures a Gateway. The zero value uses the defaults.
@@ -65,12 +69,13 @@ type route struct {
 // Gateway takes the messages clients send and hands each one to the queue of its
 // destination in its group. Its methods may be called from many goroutines at once.
 type Gateway struct {
-	counts counters
-	mu     sync.Mutex
-	opts   Options          // what new queues get, with the defaults filled in
-	queues map[route]*queue // only routes that have subscribers
-	closed bool
-	wg     sync.WaitGroup // one count per queue goroutine, including those of queues Cancel closed
+	counts   counters
+	mu       sync.Mutex
+	opts     Options          // what new queues get, with the defaults filled in
+	queues   map[route]*queue // only routes that have subscribers
+	policies map[route]Policy // routes with a policy of their own, with or without a queue
+	closed   bool
+	wg       sync.WaitGroup // one count per queue goroutine, including those of queues Cancel closed
 }
 
 // Subscription is one subscriber's subscription to one destination.
@@ -85,7 +90,11 @@ type Subscription struct {
 // NewGateway returns a Gateway with no subscriptions. A MaxPendingBytes of 0 or less is no
 // limit, and a ResumePendingBytes not above 0 and below MaxPendingBytes is the default.
 func NewGateway(opts Options) *Gateway {
-	return &Gateway{opts: withDefaults(opts), queues: make(map[route]*queue)}
+	return &Gateway{
+		opts:     withDefaults(opts),
+		queues:   make(map[route]*queue),
+		policies: make(map[route]Policy),
+	}
 }
 
 // Options returns the options that queues made from now on get, with the defaults filled
@@ -98,7 +107,8 @@ func (g *Gateway) Options() Options {
 
 // SetOptions changes the options of the queues made from now on, and reads opts as
 // NewGateway does. A queue keeps the options it was made with: a destination gets a queue
-// with its first subscriber and loses it with its last.
+// with its first subscriber and loses it with its last. A destination with a Policy of its
+// own does not use the options.
 func (g *Gateway) SetOptions(opts Options) {
 	opts = withDefaults(opts)
 	g.mu.Lock()
@@ -131,7 +141,8 @@ func (g *Gateway) Subscribe(group, destination string, s Subscriber) (*Subscript
 	}
 	q := g.queues[r]
 	if q == nil {
-		q = newQueue(g.opts.MaxPendingBytes, g.opts.ResumePendingBytes, &g.counts)
+		p, _ := g.policyLocked(r)
+		q = newQueue(p, &g.counts)
 		g.queues[r] = q
 		g.wg.Go(q.run)
 	}
@@ -163,8 +174,8 @@ func (sub *Subscription) Cancel() {
 // Dispatch queues m for every subscriber of its destination in its group and returns
 // without waiting for them. A message nobody subscribed to is dropped, and a subscriber
 // that skips m does not stop the others. It returns ErrQueueFull or ErrMessageTooLarge
-// when m is over the limits of the queue of its destination, or over those a new queue
-// would get when it has none; ErrClosed after Close; and an error for an invalid group or
+// when m is over the limits of the policy in effect for its destination; ErrPaused when
+// that policy pauses it; ErrClosed after Close; and an error for an invalid group or
 // destination.
 func (g *Gateway) Dispatch(m Message) error {
 	r, err := newRoute(m.Group, m.Destination)
@@ -175,27 +186,37 @@ func (g *Gateway) Dispatch(m Message) error {
 	g.counts.received.Add(1)
 
 	g.mu.Lock()
-	closed, q, limit := g.closed, g.queues[r], g.opts.MaxPendingBytes
+	closed, q := g.closed, g.queues[r]
+	p, own := g.policies[r]
+	if !own {
+		p = g.opts.policy()
+	}
 	g.mu.Unlock()
 
-	// Too large is about the message alone, so it is refused even with no subscriber.
 	if q != nil {
-		limit = q.maxBytes
+		err = q.push(m)
+	} else {
+		// Too large is about the message alone, so it is refused even with no subscriber.
+		switch {
+		case p.MaxPendingBytes > 0 && len(m.Body) > p.MaxPendingBytes:
+			err = ErrMessageTooLarge
+		case closed:
+			err = ErrClosed
+		case p.Paused:
+			err = ErrPaused
+		default:
+			g.counts.dropped.Add(1)
+		}
 	}
-	if limit > 0 && len(m.Body) > limit {
+
+	switch err {
+	case ErrMessageTooLarge:
 		g.counts.refusedTooLarge.Add(1)
-		return ErrMessageTooLarge
-	}
-	if closed {
+	case ErrClosed:
 		g.counts.refusedClosed.Add(1)
-		return ErrClosed
-	}
-	if q == nil {
-		g.counts.dropped.Add(1)
-		return nil
-	}
-	err = q.push(m)
-	if errors.Is(err, ErrQueueFull) {
+	case ErrPaused:
+		g.counts.refusedPaused.Add(1)
+	case ErrQueueFull:
 		g.counts.refusedFull.Add(1)
 	}
 	return err

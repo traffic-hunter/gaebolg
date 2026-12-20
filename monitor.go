@@ -78,8 +78,16 @@ func (m monitorSource) Queues(group string) ([]monitor.Queue, error) {
 	}
 	queues := make([]monitor.Queue, len(list))
 	for i, q := range list {
-		// The two types have the same fields, so one converts to the other.
-		queues[i] = monitor.Queue(q)
+		queues[i] = monitor.Queue{
+			Group:              q.Group,
+			Destination:        q.Destination,
+			Subscribers:        q.Subscribers,
+			Messages:           q.Messages,
+			PendingBytes:       q.PendingBytes,
+			MaxPendingBytes:    q.MaxPendingBytes,
+			ResumePendingBytes: q.ResumePendingBytes,
+			Full:               q.Full,
+		}
 	}
 	return queues, nil
 }
