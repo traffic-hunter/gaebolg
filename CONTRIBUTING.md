@@ -67,7 +67,7 @@ Good examples:
 
 ## Checks
 
-CI runs two jobs on every pull request, defined in
+CI runs three jobs on every pull request, defined in
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Run the same commands
 before opening a pull request.
 
@@ -82,6 +82,23 @@ go test -race ./...
 
 `gofmt -l .` must print nothing. Run `gofmt -w` on the files it lists.
 
+The command-line tool under `cli/` is a module of its own, which `./...` at the
+root leaves out. The `Build and test the CLI` job runs the same commands in it:
+
+```bash
+cd cli
+go vet ./...
+go build ./...
+go test -race ./...
+```
+
+The tool keeps its own copy of the monitor's JSON types. A snapshot fixture,
+`internal/monitor/testdata/snapshot.json`, is checked by the tests of both
+modules, so a change to the monitor's JSON must change the fixture and the
+tool together. The dashboard's expected output is in golden files under
+`cli/internal/render/testdata`; after changing the output, rewrite them with
+`go test ./internal/render -update` from `cli/` and review the diff.
+
 The `Lint` job runs golangci-lint v2.16 with the settings in
 [`.golangci.yml`](.golangci.yml): the standard linters (`errcheck`, `govet`,
 `ineffassign`, `staticcheck`, `unused`) and `goheader` for the license notice.
@@ -89,6 +106,7 @@ Without a local installation, run it through the Go toolchain:
 
 ```bash
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
+(cd cli && go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...)
 ```
 
 `internal/stomp` has fuzz tests for the frame decoder and the header escapes.

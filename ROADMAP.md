@@ -13,7 +13,8 @@ release promises, and priorities may change as the work goes on.
   each queue). The root `gaebolg` package puts them together, so the server
   delivers messages over TCP, TLS, and WebSocket. The `gaebolg` command reads
   its settings from a YAML file. A read-only monitor serves the server's state
-  as JSON over HTTP.
+  as JSON over HTTP, and the `gaebolg-cli` command-line tool shows it as a
+  dashboard in a terminal.
 - Not done: everything below.
 
 ## Client compatibility
@@ -25,8 +26,10 @@ release promises, and priorities may change as the work goes on.
 ## Operations
 
 - Measure the memory an idle connection costs at 100,000 connections on Linux.
-- A command-line tool that shows the monitor and changes a running server's
-  settings and queues.
+- Change a running server from `gaebolg-cli`: settings such as the log level
+  and the limits for new connections and queues, and queues themselves (pause,
+  purge, a new byte limit). Changes are held in memory, and the monitor accepts
+  them only with a token.
 
 ## After the server
 
