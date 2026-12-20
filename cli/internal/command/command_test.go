@@ -16,6 +16,7 @@ package command
 
 import (
 	"bytes"
+	"context"
 	"runtime/debug"
 	"strings"
 	"testing"
@@ -23,8 +24,12 @@ import (
 
 // run runs the command line args and returns the exit status and what was written.
 func run(args ...string) (code int, stdout, stderr string) {
+	return runContext(context.Background(), args...)
+}
+
+func runContext(ctx context.Context, args ...string) (code int, stdout, stderr string) {
 	var out, errOut bytes.Buffer
-	code = Run(args, &out, &errOut)
+	code = Run(ctx, args, strings.NewReader(""), &out, &errOut)
 	return code, out.String(), errOut.String()
 }
 
@@ -63,8 +68,10 @@ func TestHelp(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("exit status %d, stderr %q", code, errOut)
 	}
-	if !strings.Contains(out, "version") {
-		t.Errorf("help does not list the version command:\n%s", out)
+	for _, want := range []string{"monitor", "queue", "version", "GAEBOLG_MONITOR_TOKEN"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("help does not mention %s:\n%s", want, out)
+		}
 	}
 	if strings.Contains(out, "completion") {
 		t.Errorf("help lists the completion command:\n%s", out)

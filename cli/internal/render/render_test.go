@@ -145,3 +145,15 @@ func TestValidView(t *testing.T) {
 		t.Error(`ValidView("jvm") = true`)
 	}
 }
+
+func TestBanner(t *testing.T) {
+	var b bytes.Buffer
+	Banner(&b, "v0.3.0", Options{})
+	golden(t, "banner", b.String())
+
+	b.Reset()
+	Banner(&b, "v0.3.0", Options{Color: true})
+	if !strings.Contains(b.String(), "\033[") {
+		t.Error("no escape codes with color")
+	}
+}

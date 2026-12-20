@@ -16,15 +16,25 @@
 //
 // Usage:
 //
+//	gaebolg-cli [monitor] [--addr host:port] [--token t] [--view overview|queues|runtime] [--once]
+//	gaebolg-cli queue list [--group g]
 //	gaebolg-cli version
+//
+// The token can also come from GAEBOLG_MONITOR_TOKEN. Run gaebolg-cli --help for every flag.
 package main
 
 import (
+	"context"
 	"os"
+	"os/signal"
+	"syscall"
 
 	"github.com/traffic-hunter/gaebolg/cli/internal/command"
 )
 
 func main() {
-	os.Exit(command.Run(os.Args[1:], os.Stdout, os.Stderr))
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	code := command.Run(ctx, os.Args[1:], os.Stdin, os.Stdout, os.Stderr)
+	stop()
+	os.Exit(code)
 }
