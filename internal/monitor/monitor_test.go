@@ -29,7 +29,8 @@ import (
 )
 
 // fakeSource answers with fixed values and records the group it was asked for. Its
-// settings change as UpdateSettings is told, unless refuse is set.
+// settings change as UpdateSettings is told, unless refuse is set, and it holds the policy
+// of one destination, which changes unless refuseQueue is set.
 type fakeSource struct {
 	snapshot Snapshot
 	queues   []Queue
@@ -38,7 +39,15 @@ type fakeSource struct {
 	settings Settings
 	refuse   error  // what UpdateSettings returns instead of changing the settings
 	updates  int    // calls of UpdateSettings
-	from     string // the address the last update came from
+	from     string // the address the last change came from
+
+	policy      QueuePolicy
+	purged      Purged
+	refuseQueue error // what the queue methods return instead of changing anything
+	queueCalls  int   // calls of the queue methods
+	resets      int
+	group       string // the group and destination of the last queue call
+	destination string
 }
 
 func (f *fakeSource) Snapshot() Snapshot { return f.snapshot }
@@ -55,6 +64,40 @@ func (f *fakeSource) UpdateSettings(change func(*Settings), from string) (Settin
 	}
 	f.settings = next
 	return next, nil
+}
+
+func (f *fakeSource) queueCall(group, destination, from string) {
+	f.queueCalls++
+	f.group, f.destination, f.from = group, destination, from
+}
+
+func (f *fakeSource) UpdateQueue(group, destination string, change func(*QueuePolicy), from string) (QueuePolicy, error) {
+	f.queueCall(group, destination, from)
+	next := f.policy
+	change(&next)
+	if f.refuseQueue != nil {
+		return f.policy, f.refuseQueue
+	}
+	f.policy = next
+	return next, nil
+}
+
+func (f *fakeSource) ResetQueue(group, destination, from string) (QueuePolicy, error) {
+	f.queueCall(group, destination, from)
+	if f.refuseQueue != nil {
+		return QueuePolicy{}, f.refuseQueue
+	}
+	f.resets++
+	f.policy = QueuePolicy{MaxPendingBytes: 100, ResumePendingBytes: 75}
+	return f.policy, nil
+}
+
+func (f *fakeSource) PurgeQueue(group, destination, from string) (Purged, error) {
+	f.queueCall(group, destination, from)
+	if f.refuseQueue != nil {
+		return Purged{}, f.refuseQueue
+	}
+	return f.purged, nil
 }
 
 func (f *fakeSource) Queues(group string) ([]Queue, error) {
@@ -80,6 +123,8 @@ func newFake() *fakeSource {
 			Stomp: StompSettings{MaxFrameSize: 1 << 20, ConnectTimeout: Duration(10 * time.Second),
 				HeartbeatSend: Duration(time.Second), HeartbeatReceive: Duration(time.Second), MaxSubscriptions: 1000},
 		},
+		policy: QueuePolicy{MaxPendingBytes: 100, ResumePendingBytes: 75},
+		purged: Purged{Messages: 2, Bytes: 5},
 	}
 }
 

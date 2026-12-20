@@ -117,7 +117,7 @@ func TestSnapshot(t *testing.T) {
 	if auth := r.Header.Get("Authorization"); auth != "" {
 		t.Errorf("Authorization %q without a token", auth)
 	}
-	if s.Server.Version != "v0.3.0" || s.Dispatch.Received != 100 || len(s.Queues) != 2 {
+	if s.Server.Version != "v0.3.0" || s.Dispatch.Received != 106 || len(s.Queues) != 2 {
 		t.Errorf("snapshot %+v does not hold the fixture", s)
 	}
 	if want := time.Date(2026, 12, 20, 9, 1, 0, 0, time.UTC); !s.Server.Timestamp.Equal(want) {

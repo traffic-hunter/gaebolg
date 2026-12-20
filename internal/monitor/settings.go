@@ -106,12 +106,13 @@ func patchSettings(src Source, token string) http.HandlerFunc {
 		}
 		// Decoding the body once here checks it, so the decoding under the update, onto
 		// the settings in effect, cannot fail.
-		if err := decodePatch(body, new(Settings)); err != nil {
+		const invalid = "the settings are not valid"
+		if err := decodePatch(body, new(Settings), invalid); err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 
-		settings, err := src.UpdateSettings(func(s *Settings) { _ = decodePatch(body, s) }, r.RemoteAddr)
+		settings, err := src.UpdateSettings(func(s *Settings) { _ = decodePatch(body, s, invalid) }, r.RemoteAddr)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, err.Error())
 			return
@@ -120,16 +121,16 @@ func patchSettings(src Source, token string) http.HandlerFunc {
 	}
 }
 
-// decodePatch decodes the JSON object in body onto s. Keys that are not in body leave the
-// fields of s as they are.
-func decodePatch(body []byte, s *Settings) error {
+// decodePatch decodes the JSON object in body onto v. Keys that are not in body leave the
+// fields of v as they are. An error starts with invalid.
+func decodePatch(body []byte, v any, invalid string) error {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.DisallowUnknownFields()
-	if err := dec.Decode(s); err != nil {
-		return fmt.Errorf("the settings are not valid: %w", err)
+	if err := dec.Decode(v); err != nil {
+		return fmt.Errorf("%s: %w", invalid, err)
 	}
 	if err := dec.Decode(new(json.RawMessage)); !errors.Is(err, io.EOF) {
-		return errors.New("the settings are not valid: the body holds more than one JSON value")
+		return fmt.Errorf("%s: the body holds more than one JSON value", invalid)
 	}
 	return nil
 }

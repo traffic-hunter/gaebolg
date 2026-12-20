@@ -70,6 +70,8 @@ type Dispatch struct {
 	RefusedFull     uint64 `json:"refusedFull"`
 	RefusedTooLarge uint64 `json:"refusedTooLarge"`
 	RefusedClosed   uint64 `json:"refusedClosed"`
+	RefusedPaused   uint64 `json:"refusedPaused"`
+	Purged          uint64 `json:"purged"`
 	Delivered       uint64 `json:"delivered"`
 	Skipped         uint64 `json:"skipped"`
 }
@@ -89,4 +91,6 @@ type Queue struct {
 	MaxPendingBytes    int    `json:"maxPendingBytes"` // 0 is no limit
 	ResumePendingBytes int    `json:"resumePendingBytes"`
 	Full               bool   `json:"full"`
+	Paused             bool   `json:"paused"`
+	Custom             bool   `json:"custom"` // runs by a policy of its own rather than the settings
 }

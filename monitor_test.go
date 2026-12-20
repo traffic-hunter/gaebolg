@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/traffic-hunter/gaebolg/internal/dispatch"
 	"github.com/traffic-hunter/gaebolg/internal/monitor"
 	"github.com/traffic-hunter/gaebolg/internal/stomp"
 )
@@ -307,5 +308,88 @@ func TestMonitorRefusesBadSettings(t *testing.T) {
 	}
 	if after := srv.Settings(); after != before {
 		t.Errorf("the settings changed to %+v, want %+v", after, before)
+	}
+}
+
+// sendJSON sends a request with token and body, decodes the answer into v, and returns the
+// status.
+func sendJSON(t *testing.T, method, url, token, body string, v any) int {
+	t.Helper()
+
+	req, err := http.NewRequest(method, url, strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
+		t.Fatal(err)
+	}
+	return resp.StatusCode
+}
+
+func TestMonitorChangesAQueue(t *testing.T) {
+	var logged syncBuffer
+	srv, _, _ := start(t, Config{
+		MonitorAddr:  "127.0.0.1:0",
+		MonitorToken: "s3cret",
+		Logger:       slog.New(slog.NewTextHandler(&logged, nil)),
+	})
+	base := startMonitor(t, srv)
+	orders := base + "/monitor/queues?group=b-team&destination=/orders"
+
+	var errorAnswer map[string]string
+	if code := sendJSON(t, http.MethodPost, base+"/monitor/queues/purge?destination=/orders", "s3cret", "",
+		&errorAnswer); code != http.StatusNotFound || errorAnswer["error"] != monitor.ErrNoQueue.Error() {
+		t.Errorf("a purge without subscribers: status %d and %v, want 404 and %q", code, errorAnswer, monitor.ErrNoQueue)
+	}
+
+	subscribeHolder(t, srv, "b-team", "/orders")
+	if err := srv.gateway.Dispatch(dispatch.Message{Group: "b-team", Destination: "/orders", Body: []byte("abc")}); err != nil {
+		t.Fatal(err)
+	}
+
+	var policy monitor.QueuePolicy
+	if code := sendJSON(t, http.MethodPatch, orders, "s3cret", `{"paused":true,"maxPendingBytes":100}`,
+		&policy); code != http.StatusOK || policy != (monitor.QueuePolicy{Paused: true, MaxPendingBytes: 100, ResumePendingBytes: 75}) {
+		t.Errorf("PATCH: status %d and %+v, want 200 and the new policy", code, policy)
+	}
+	var queues []monitor.Queue
+	getJSON(t, base+"/monitor/queues?group=b-team", "s3cret", &queues)
+	want := monitor.Queue{Group: "b-team", Destination: "/orders", Subscribers: 1, Messages: 2, PendingBytes: 3,
+		MaxPendingBytes: 100, ResumePendingBytes: 75, Paused: true, Custom: true}
+	if len(queues) != 1 || queues[0] != want {
+		t.Errorf("the queues are %+v, want %+v", queues, want)
+	}
+
+	var purged monitor.Purged
+	if code := sendJSON(t, http.MethodPost, base+"/monitor/queues/purge?group=b-team&destination=/orders", "s3cret", "",
+		&purged); code != http.StatusOK || purged != (monitor.Purged{Messages: 1, Bytes: 3}) {
+		t.Errorf("purge: status %d and %+v, want 200 and one message of 3 bytes", code, purged)
+	}
+
+	if code := sendJSON(t, http.MethodDelete, orders, "s3cret", "", &policy); code != http.StatusOK || policy != (monitor.QueuePolicy{}) {
+		t.Errorf("DELETE: status %d and %+v, want 200 and the settings, which have no limit", code, policy)
+	}
+
+	if code := sendJSON(t, http.MethodPatch, orders, "s3cret", `{"maxPendingBytes":-1}`, &errorAnswer); code != http.StatusBadRequest ||
+		!strings.HasPrefix(errorAnswer["error"], "gaebolg: ") {
+		t.Errorf("a bad policy: status %d and %v, want 400 and the server's error", code, errorAnswer)
+	}
+
+	// Each warning names the address the change came from.
+	s := logged.String()
+	for _, part := range []string{
+		`msg="queue changed" remote=127.0.0.1:`, `group=b-team destination=/orders Paused="false -> true"`,
+		`msg="queue purged" remote=127.0.0.1:`, `messages=1 bytes=3`,
+		`msg="queue reset" remote=127.0.0.1:`,
+	} {
+		if !strings.Contains(s, part) {
+			t.Errorf("the log has no %s:\n%s", part, s)
+		}
 	}
 }

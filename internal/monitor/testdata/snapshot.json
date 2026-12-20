@@ -27,12 +27,14 @@
     "notWritable": 1
   },
   "dispatch": {
-    "received": 100,
+    "received": 106,
     "queued": 90,
     "dropped": 4,
     "refusedFull": 3,
     "refusedTooLarge": 2,
     "refusedClosed": 1,
+    "refusedPaused": 6,
+    "purged": 8,
     "delivered": 170,
     "skipped": 5
   },
@@ -51,7 +53,9 @@
       "pendingBytes": 900,
       "maxPendingBytes": 1048576,
       "resumePendingBytes": 786432,
-      "full": false
+      "full": false,
+      "paused": false,
+      "custom": false
     },
     {
       "group": "team-a",
@@ -61,7 +65,9 @@
       "pendingBytes": 1100,
       "maxPendingBytes": 1000,
       "resumePendingBytes": 750,
-      "full": true
+      "full": true,
+      "paused": true,
+      "custom": true
     }
   ]
 }

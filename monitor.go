@@ -15,6 +15,7 @@
 package gaebolg
 
 import (
+	"errors"
 	"runtime/debug"
 	"strconv"
 	"time"
@@ -63,6 +64,8 @@ func (m monitorSource) Snapshot() monitor.Snapshot {
 			RefusedFull:     d.RefusedFull,
 			RefusedTooLarge: d.RefusedTooLarge,
 			RefusedClosed:   d.RefusedClosed,
+			RefusedPaused:   d.RefusedPaused,
+			Purged:          d.Purged,
 			Delivered:       d.Delivered,
 			Skipped:         d.Skipped,
 		},
@@ -78,18 +81,33 @@ func (m monitorSource) Queues(group string) ([]monitor.Queue, error) {
 	}
 	queues := make([]monitor.Queue, len(list))
 	for i, q := range list {
-		queues[i] = monitor.Queue{
-			Group:              q.Group,
-			Destination:        q.Destination,
-			Subscribers:        q.Subscribers,
-			Messages:           q.Messages,
-			PendingBytes:       q.PendingBytes,
-			MaxPendingBytes:    q.MaxPendingBytes,
-			ResumePendingBytes: q.ResumePendingBytes,
-			Full:               q.Full,
-		}
+		// The two types have the same fields, so one converts to the other.
+		queues[i] = monitor.Queue(q)
 	}
 	return queues, nil
+}
+
+func (m monitorSource) UpdateQueue(group, destination string, change func(*monitor.QueuePolicy), from string) (monitor.QueuePolicy, error) {
+	p, err := m.s.updateQueue(group, destination, func(p *QueuePolicy) {
+		// The two types have the same fields, so one converts to the other.
+		mp := monitor.QueuePolicy(*p)
+		change(&mp)
+		*p = QueuePolicy(mp)
+	}, "remote", from)
+	return monitor.QueuePolicy(p), err
+}
+
+func (m monitorSource) ResetQueue(group, destination, from string) (monitor.QueuePolicy, error) {
+	p, err := m.s.resetQueue(group, destination, "remote", from)
+	return monitor.QueuePolicy(p), err
+}
+
+func (m monitorSource) PurgeQueue(group, destination, from string) (monitor.Purged, error) {
+	messages, bytes, err := m.s.purgeQueue(group, destination, "remote", from)
+	if errors.Is(err, ErrNoQueue) {
+		return monitor.Purged{}, monitor.ErrNoQueue
+	}
+	return monitor.Purged{Messages: messages, Bytes: bytes}, err
 }
 
 func (m monitorSource) Settings() monitor.Settings {

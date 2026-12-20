@@ -1,0 +1,5 @@
+{
+  "paused": true,
+  "maxPendingBytes": 65536,
+  "resumePendingBytes": 49152
+}
