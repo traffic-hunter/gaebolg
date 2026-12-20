@@ -24,6 +24,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -124,6 +125,15 @@ func lines(headers []string) string {
 func (c *client) expectError(message, detail string) Frame {
 	c.t.Helper()
 
+	f := c.readError(message, detail)
+	c.expectClosed()
+	return f
+}
+
+// readError reads an ERROR frame and checks its message header and body.
+func (c *client) readError(message, detail string) Frame {
+	c.t.Helper()
+
 	f := c.read()
 	if f.Command != Error {
 		c.t.Fatalf("got %s %v %q, want ERROR", f.Command, f.Headers, f.Body)
@@ -134,7 +144,6 @@ func (c *client) expectError(message, detail string) Frame {
 	if string(f.Body) != detail {
 		c.t.Errorf("ERROR body is %q, want %q", f.Body, detail)
 	}
-	c.expectClosed()
 	return f
 }
 
@@ -512,9 +521,16 @@ func TestConnectTimeout(t *testing.T) {
 			}
 		}()
 
-		c.expectError("2003 CONNECT timeout", "CONNECT was not received within 100 ms.")
+		c.readError("2003 CONNECT timeout", "CONNECT was not received within 100 ms.")
 		if waited := time.Since(start); waited > 10*timeout {
 			t.Errorf("the ERROR came after %v; the timeout is %v", waited, timeout)
+		}
+
+		// The client is still writing when the server closes, and the server answers a
+		// heartbeat it will not read with a reset. The connection ends with io.EOF or
+		// with that reset, whichever the client sees first.
+		if f, err := c.d.ReadFrame(); err != io.EOF && !errors.Is(err, syscall.ECONNRESET) {
+			t.Fatalf("ReadFrame returned %v %v, want io.EOF or a connection reset", f, err)
 		}
 	})
 
