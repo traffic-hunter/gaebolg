@@ -15,69 +15,91 @@
 package stomp
 
 import (
-	"crypto/rand"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/traffic-hunter/gaebolg/internal/dispatch"
 )
 
 // handleSend answers a SEND frame: it dispatches the body to the subscribers of the
 // destination and sends the receipt once the message is queued, not once it is delivered.
+// Every SEND gets a message-id, which the receipt or the ERROR frame for it carries, so
+// the sender can find its message in the server's log.
 func (s *session) handleSend(f Frame) {
+	s.sent++
+	id := messageID(s.id, time.Now(), s.sent)
+
 	destination, _ := f.Header(HeaderDestination)
 	if strings.TrimSpace(destination) == "" {
-		s.reject(f, codeInvalidSend, "Wrong send destination id, Id is required.")
+		s.rejectSend(f, id, codeInvalidSend, "Wrong send destination id, Id is required.")
 		return
 	}
 	group, _ := f.Header(HeaderGroup)
 	contentType, _ := f.Header(HeaderContentType)
 
 	err := s.opts.Gateway.Dispatch(dispatch.Message{
-		ID:          newMessageID(),
+		ID:          id,
 		Group:       group,
 		Destination: destination,
 		ContentType: contentType,
 		Body:        f.Body,
 	})
 	if err != nil {
-		s.sendFailed(f, err, group, destination)
+		s.sendFailed(f, id, err, group, destination)
 		return
 	}
-	s.receipt(f)
+	s.receipt(f, Header{HeaderMessageID, id})
 }
 
 // sendFailed answers a SEND that Gateway.Dispatch refused with the ERROR frame for err.
-func (s *session) sendFailed(f Frame, err error, group, destination string) {
+func (s *session) sendFailed(f Frame, id string, err error, group, destination string) {
 	if strings.TrimSpace(group) == "" {
 		group = dispatch.DefaultGroup
 	}
 	refused := func(code errorCode, reason string) {
-		s.reject(f, code, fmt.Sprintf(
+		s.rejectSend(f, id, code, fmt.Sprintf(
 			"Dispatcher queue refused the message. group=%s, destination=%s, reason=%s",
 			group, destination, reason))
 	}
 
 	switch {
 	case errors.Is(err, dispatch.ErrInvalidGroup):
-		s.reject(f, codeInvalidSend, "Invalid group name: "+group)
+		s.rejectSend(f, id, codeInvalidSend, "Invalid group name: "+group)
 	case errors.Is(err, dispatch.ErrInvalidDestination):
-		s.reject(f, codeInvalidSend, "Invalid routing key: "+destination)
+		s.rejectSend(f, id, codeInvalidSend, "Invalid routing key: "+destination)
 	case errors.Is(err, dispatch.ErrQueueFull):
 		refused(codeQueueFull, "FULL")
 	case errors.Is(err, dispatch.ErrMessageTooLarge):
 		refused(codeMessageTooLarge, "TOO_LARGE")
 	default:
-		s.reject(f, codeDispatchFailed, "Failed to dispatch inbound SEND frame.")
+		s.rejectSend(f, id, codeDispatchFailed, "Failed to dispatch inbound SEND frame.")
 	}
 }
 
-// newMessageID returns a random version 4 UUID.
-func newMessageID() string {
-	var b [16]byte
-	rand.Read(b[:])
-	b[6] = b[6]&0x0f | 0x40 // version 4
-	b[8] = b[8]&0x3f | 0x80 // RFC 4122 variant
-	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:16])
+// rejectSend answers the SEND f, whose message has the id id, with the ERROR frame for
+// code and ends the session.
+func (s *session) rejectSend(f Frame, id string, code errorCode, detail string) {
+	e := code.frame(detail)
+	e.Headers = append(e.Headers, Header{HeaderMessageID, id})
+	s.rejectWith(f, code, e)
+}
+
+// messageID returns the id of the nth message the session with the id session sent at t:
+// G-, the session id, t in UTC as yyyyMMddHHmmssSSS, and n, joined by hyphens. The session
+// id keeps it unique across sessions and servers, and finds the session's lines in the log.
+func messageID(session string, t time.Time, n uint64) string {
+	t = t.UTC()
+	ms := t.Nanosecond() / int(time.Millisecond)
+
+	b := make([]byte, 0, 2+len(session)+1+17+1+20)
+	b = append(b, "G-"...)
+	b = append(b, session...)
+	b = append(b, '-')
+	b = t.AppendFormat(b, "20060102150405")
+	b = append(b, byte('0'+ms/100), byte('0'+ms/10%10), byte('0'+ms%10), '-')
+	b = strconv.AppendUint(b, n, 10)
+	return string(b)
 }

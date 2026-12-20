@@ -31,8 +31,9 @@ type session struct {
 	counts *counters // of the Handler
 	c      Conn
 	d      *Decoder
-	id     string
+	id     string // names the session in its log lines, CONNECTED and message-ids
 	log    *slog.Logger
+	sent   uint64 // SEND frames read so far; numbers the message-ids
 
 	connected    bool          // CONNECT was accepted
 	closed       bool          // the session is over and the read loop must stop
@@ -201,10 +202,11 @@ func acceptsVersion(accept string) bool {
 	return false
 }
 
-// receipt sends the RECEIPT frame that f asks for, if it asks for one.
-func (s *session) receipt(f Frame) {
+// receipt sends the RECEIPT frame that f asks for, if it asks for one, with the given
+// headers after its receipt-id.
+func (s *session) receipt(f Frame, headers ...Header) {
 	if id, ok := f.Header(HeaderReceipt); ok {
-		s.send(Frame{Command: Receipt, Headers: []Header{{HeaderReceiptID, id}}})
+		s.send(Frame{Command: Receipt, Headers: append([]Header{{HeaderReceiptID, id}}, headers...)})
 	}
 }
 
@@ -220,8 +222,11 @@ func (s *session) rejectWith(f Frame, code errorCode, e Frame) {
 		e.Headers = append(e.Headers, Header{HeaderReceiptID, id})
 	}
 	message, _ := e.Header(HeaderMessage)
-	s.log.Warn("rejected the client; closing the connection",
-		"command", f.Command, "error", message, "detail", string(e.Body))
+	attrs := []any{"command", f.Command, "error", message, "detail", string(e.Body)}
+	if id, ok := e.Header(HeaderMessageID); ok {
+		attrs = append(attrs, "message-id", id)
+	}
+	s.log.Warn("rejected the client; closing the connection", attrs...)
 
 	s.counts.errorSent(code)
 	s.send(e)

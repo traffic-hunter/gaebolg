@@ -29,4 +29,8 @@
 // since every delivery is a single attempt. A frame the session cannot accept gets an ERROR
 // frame whose message header starts with a numbered error code, after which the connection
 // is closed.
+//
+// Every SEND gets a message-id: G-, the session id from CONNECTED, the time in UTC as
+// yyyyMMddHHmmssSSS, and the number of the SEND in its session. The MESSAGE frames, the
+// receipt and any ERROR frame for that SEND carry it, and the session logs under its id.
 package stomp

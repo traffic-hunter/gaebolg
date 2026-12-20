@@ -15,15 +15,72 @@
 package stomp
 
 import (
+	"log/slog"
 	"regexp"
+	"strconv"
+	"strings"
 	"testing"
 	"time"
 
 	"github.com/traffic-hunter/gaebolg/internal/dispatch"
 )
 
-// uuidPattern matches a version 4 UUID, the form of a message-id.
-var uuidPattern = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$`)
+var (
+	// sessionIDPattern matches a session id: 13 characters of base32.
+	sessionIDPattern = regexp.MustCompile(`^[A-Z2-7]{13}$`)
+	// messageIDPattern matches a message-id: G-, the id of the session that sent it, the
+	// time in UTC as yyyyMMddHHmmssSSS, and the number of the SEND in its session.
+	messageIDPattern = regexp.MustCompile(`^G-([A-Z2-7]{13})-([0-9]{17})-([0-9]+)$`)
+)
+
+// checkMessageID checks that f carries the message-id of the nth SEND of session, sent
+// within the last minute, and returns it.
+func checkMessageID(t *testing.T, f Frame, session string, n int) string {
+	t.Helper()
+
+	id, _ := f.Header(HeaderMessageID)
+	m := messageIDPattern.FindStringSubmatch(id)
+	if m == nil {
+		t.Fatalf("message-id of the %s frame is %q, want G-<session>-<time>-<n>", f.Command, id)
+	}
+	if m[1] != session {
+		t.Errorf("message-id %q names the session %s, want %s", id, m[1], session)
+	}
+	if m[3] != strconv.Itoa(n) {
+		t.Errorf("message-id %q has the number %s, want %d", id, m[3], n)
+	}
+	at, err := time.Parse("20060102150405.000", m[2][:14]+"."+m[2][14:])
+	if err != nil {
+		t.Errorf("message-id %q has the time %s: %v", id, m[2], err)
+	} else if since := time.Since(at); since < -time.Second || since > time.Minute {
+		t.Errorf("message-id %q has the time %s, %v from now", id, m[2], -since)
+	}
+	return id
+}
+
+// connectAs connects c and returns the id of its session.
+func connectAs(c *client) string {
+	session, _ := c.connect().Header(HeaderSession)
+	return session
+}
+
+func TestMessageID(t *testing.T) {
+	seoul := time.FixedZone("KST", 9*60*60)
+	cases := []struct {
+		at   time.Time
+		n    uint64
+		want string
+	}{
+		{time.Date(2026, 12, 20, 15, 15, 30, 123_456_789, seoul), 42, "G-ABCDEFGHIJKLM-20261220061530123-42"},
+		{time.Date(2026, 1, 2, 3, 4, 5, 7_000_000, time.UTC), 1, "G-ABCDEFGHIJKLM-20260102030405007-1"},
+		{time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC), 1<<64 - 1, "G-ABCDEFGHIJKLM-20260102030405000-18446744073709551615"},
+	}
+	for _, tc := range cases {
+		if got := messageID("ABCDEFGHIJKLM", tc.at, tc.n); got != tc.want {
+			t.Errorf("messageID(%v, %d) = %q, want %q", tc.at, tc.n, got, tc.want)
+		}
+	}
+}
 
 // holder is a Subscriber that holds the first message until the test lets it go, so the
 // bytes of a queue stay counted.
@@ -51,9 +108,9 @@ func TestSendReachesSubscribers(t *testing.T) {
 	sub.subscribe("id:sub-1", "destination:/orders")
 
 	pub := dial(t, addr)
-	pub.connect()
+	session := connectAs(pub)
 	pub.write("SEND\ndestination:/orders\ncontent-type:text/plain\nreceipt:s-1\n\nhello\x00")
-	pub.expectReceipt("s-1")
+	receipt := pub.expectReceipt("s-1")
 
 	f := sub.readMessage()
 	checkHeader(t, f, HeaderDestination, "/orders")
@@ -64,9 +121,9 @@ func TestSendReachesSubscribers(t *testing.T) {
 	if string(f.Body) != "hello" {
 		t.Errorf("body is %q, want %q", f.Body, "hello")
 	}
-	if id, _ := f.Header(HeaderMessageID); !uuidPattern.MatchString(id) {
-		t.Errorf("message-id is %q, want a UUID", id)
-	}
+	id := checkMessageID(t, f, session, 1)
+	// The receipt tells the sender the id its subscribers see.
+	checkHeader(t, receipt, HeaderMessageID, id)
 }
 
 func TestSendInGroup(t *testing.T) {
@@ -84,21 +141,35 @@ func TestSendInGroup(t *testing.T) {
 	checkHeader(t, f, HeaderGroup, "teamA")
 }
 
-func TestEveryMessageHasItsOwnID(t *testing.T) {
+func TestMessagesOfASessionAreNumbered(t *testing.T) {
 	addr, _ := startGateway(t, Options{}, dispatch.Options{})
 	sub := dial(t, addr)
 	sub.connect()
 	sub.subscribe("id:a", "destination:/orders")
 
 	pub := dial(t, addr)
-	pub.connect()
+	session := connectAs(pub)
 	pub.write("SEND\ndestination:/orders\n\none\x00SEND\ndestination:/orders\n\ntwo\x00")
+	checkMessageID(t, sub.readMessage(), session, 1)
+	checkMessageID(t, sub.readMessage(), session, 2)
 
-	first, _ := sub.readMessage().Header(HeaderMessageID)
-	second, _ := sub.readMessage().Header(HeaderMessageID)
-	if first == second {
-		t.Errorf("both messages have the id %q", first)
+	// Another session counts from 1 under its own id.
+	other := dial(t, addr)
+	otherSession := connectAs(other)
+	if otherSession == session {
+		t.Fatalf("both sessions have the id %s", session)
 	}
+	other.write("SEND\ndestination:/orders\n\nthree\x00")
+	checkMessageID(t, sub.readMessage(), otherSession, 1)
+}
+
+func TestReceiptsOfOtherFramesHaveNoMessageID(t *testing.T) {
+	addr, _ := startGateway(t, Options{}, dispatch.Options{})
+	c := dial(t, addr)
+	c.connect()
+
+	c.write("SUBSCRIBE\nid:a\ndestination:/orders\nreceipt:r-1\n\n\x00")
+	checkNoHeader(t, c.expectReceipt("r-1"), HeaderMessageID)
 }
 
 func TestSendWithoutSubscribers(t *testing.T) {
@@ -127,9 +198,9 @@ func TestSendIsRejected(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			c := dial(t, addr)
-			c.connect()
+			session := connectAs(c)
 			c.write("SEND\n" + lines(tc.headers) + "\nhello\x00")
-			c.expectError("3200 Invalid SEND", tc.detail)
+			checkMessageID(t, c.expectError("3200 Invalid SEND", tc.detail), session, 1)
 		})
 	}
 }
@@ -137,11 +208,12 @@ func TestSendIsRejected(t *testing.T) {
 func TestSendLargerThanQueueLimit(t *testing.T) {
 	addr, _ := startGateway(t, Options{}, dispatch.Options{MaxPendingBytes: 10})
 	c := dial(t, addr)
-	c.connect()
+	session := connectAs(c)
 
 	c.write("SEND\ndestination:/orders\ngroup:teamA\n\n12345678901\x00")
-	c.expectError("1002 Message too large",
+	f := c.expectError("1002 Message too large",
 		"Dispatcher queue refused the message. group=teamA, destination=/orders, reason=TOO_LARGE")
+	checkMessageID(t, f, session, 1)
 }
 
 func TestSendToFullQueue(t *testing.T) {
@@ -152,9 +224,9 @@ func TestSendToFullQueue(t *testing.T) {
 	}
 
 	c := dial(t, addr)
-	c.connect()
+	session := connectAs(c)
 	c.write("SEND\ndestination:/orders\nreceipt:s-1\n\n1234567890\x00")
-	c.expectReceipt("s-1")
+	checkMessageID(t, c.expectReceipt("s-1"), session, 1)
 	select {
 	case <-h.entered:
 	case <-time.After(time.Second):
@@ -162,16 +234,35 @@ func TestSendToFullQueue(t *testing.T) {
 	}
 
 	c.write("SEND\ndestination:/orders\n\nx\x00")
-	c.expectError("1000 Queue full",
+	f := c.expectError("1000 Queue full",
 		"Dispatcher queue refused the message. group=default, destination=/orders, reason=FULL")
+	checkMessageID(t, f, session, 2)
 }
 
 func TestSendAfterGatewayClosed(t *testing.T) {
 	addr, g := startGateway(t, Options{}, dispatch.Options{})
 	c := dial(t, addr)
-	c.connect()
+	session := connectAs(c)
 	g.Close()
 
 	c.write("SEND\ndestination:/orders\n\nhello\x00")
-	c.expectError("3201 Dispatch failed", "Failed to dispatch inbound SEND frame.")
+	checkMessageID(t, c.expectError("3201 Dispatch failed", "Failed to dispatch inbound SEND frame."), session, 1)
+}
+
+func TestRefusedSendIsLoggedWithItsMessageID(t *testing.T) {
+	var logged lockedBuilder
+	addr, _ := startGateway(t,
+		Options{Logger: slog.New(slog.NewTextHandler(&logged, nil))},
+		dispatch.Options{MaxPendingBytes: 10})
+	c := dial(t, addr)
+	session := connectAs(c)
+
+	c.write("SEND\ndestination:/orders\n\n12345678901\x00")
+	id := checkMessageID(t, c.expectError("1002 Message too large",
+		"Dispatcher queue refused the message. group=default, destination=/orders, reason=TOO_LARGE"),
+		session, 1)
+	// The session logs before it sends the ERROR frame, so the line is there by now.
+	if s := logged.String(); !strings.Contains(s, "message-id="+id) || !strings.Contains(s, "session="+session) {
+		t.Errorf("the log does not name message-id=%s and session=%s:\n%s", id, session, s)
+	}
 }

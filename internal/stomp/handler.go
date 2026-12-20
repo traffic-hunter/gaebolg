@@ -30,6 +30,9 @@ import (
 // version is the STOMP version the server speaks.
 const version = "1.2"
 
+// sessionIDLen is the length of a session id: 13 characters of base32, 65 random bits.
+const sessionIDLen = 13
+
 // closeWait is how long a session waits for its last frame to reach the socket before it
 // lets the connection close anyway.
 const closeWait = 5 * time.Second
@@ -118,7 +121,7 @@ func (h *Handler) ServeConn(_ context.Context, c Conn) error {
 		counts: &h.counts,
 		c:      c,
 		d:      NewDecoderSize(c, h.opts.MaxFrameSize),
-		id:     "session-" + rand.Text(),
+		id:     rand.Text()[:sessionIDLen],
 	}
 	s.log = h.opts.Logger.With("session", s.id, "remote", c.RemoteAddr())
 	defer s.ping.stop()
