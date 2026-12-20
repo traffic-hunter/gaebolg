@@ -106,8 +106,9 @@ func newRoot(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 	m := &monitorOptions{}
 	root := &cobra.Command{
 		Use:   name,
-		Short: "Look at a running Gaebolg server, and change its settings, through its monitor",
-		Long: "Look at a running Gaebolg server, and change its settings, through its monitor.\n\n" +
+		Short: "Look at a running Gaebolg server, and change its settings and queues, through its monitor",
+		Long: "Look at a running Gaebolg server, and change its settings and queues, through its\n" +
+			"monitor.\n\n" +
 			"Without a command it opens a menu in a terminal, and the monitor dashboard when\n" +
 			"the output is not a terminal or a dashboard flag is given. The server must have a\n" +
 			"monitor: block in its settings. When the monitor has a token, give it with --token\n" +
@@ -137,7 +138,7 @@ func newRoot(stdin io.Reader, stdout, stderr io.Writer) *cobra.Command {
 	m.flags(root)
 
 	root.AddCommand(monitorCommand(stdout, g, m))
-	root.AddCommand(queueCommand(stdout, g))
+	root.AddCommand(queueCommand(stdin, stdout, g))
 	root.AddCommand(settingsCommand(stdout, g))
 	root.AddCommand(versionCommand(stdout))
 	return root

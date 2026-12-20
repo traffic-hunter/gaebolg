@@ -21,13 +21,29 @@ import (
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/traffic-hunter/gaebolg/cli/internal/client"
 )
 
-// scripted answers the menu with the choices it holds, then with quit.
+// scripted answers the menu with the choices it holds, then with quit, and asks for the
+// changes of queues it holds, then for none.
 type scripted struct {
 	choices []string
 	asked   int
 	err     error // returned once the choices run out, instead of quit
+
+	changes []queueChange
+	offered []client.Queue // the queues the last change was chosen from
+}
+
+func (s *scripted) ChangeQueue(queues []client.Queue) (queueChange, error) {
+	s.offered = queues
+	if len(s.changes) == 0 {
+		return queueChange{}, nil
+	}
+	c := s.changes[0]
+	s.changes = s.changes[1:]
+	return c, nil
 }
 
 func (s *scripted) Choose() (string, error) {

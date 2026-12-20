@@ -85,9 +85,10 @@ func Error(w io.Writer, addr string, err error, o Options) {
 
 // queueRow lays out the queue table to the width of the dashboard. A queue is named by its
 // group and destination together, so each has a column.
-const queueRow = "%-10s %-21s %4s %5s %8s %8s  %-5s %s"
+const queueRow = "%-10s %-20s %4s %5s %8s %9s  %-6s %s"
 
-// Queues writes the queue table, sorted by group and destination.
+// Queues writes the queue table, sorted by group and destination. A limit marked with * is
+// the queue's own rather than the settings'.
 func Queues(w io.Writer, queues []client.Queue, o Options) {
 	var shown []client.Queue
 	for _, q := range queues {
@@ -110,20 +111,28 @@ func Queues(w io.Writer, queues []client.Queue, o Options) {
 	head := fmt.Sprintf(queueRow, "GROUP", "DESTINATION", "SUBS", "MSGS", "PENDING", "LIMIT", "STATE", "PRESSURE")
 	fmt.Fprintf(w, "  %s\n", paint(head, cyan, o))
 	fmt.Fprintf(w, "  %s\n", paint(strings.Repeat("-", len(head)), muted, o))
+	custom := false
 	for _, q := range shown {
 		limit, pressure := "none", "-"
 		if q.MaxPendingBytes > 0 {
 			limit = byteSize(uint64(q.MaxPendingBytes))
 			share := ratio(float64(q.PendingBytes), float64(q.MaxPendingBytes))
-			pressure = fmt.Sprintf("%s %3.0f%%", bar(share, 8, o), min(share, 1)*100)
+			pressure = fmt.Sprintf("%s %3.0f%%", bar(share, 7, o), min(share, 1)*100)
 		}
-		state := paint("open ", green, o)
-		if q.Full {
-			state = paint("full ", red, o)
+		if q.Custom {
+			limit = "*" + limit
+			custom = true
 		}
-		fmt.Fprintf(w, "  %-10s %-21s %4d %5s %8s %8s  %s %s\n",
+		state := paint("open  ", green, o)
+		switch {
+		case q.Paused:
+			state = paint("paused", yellow, o)
+		case q.Full:
+			state = paint("full  ", red, o)
+		}
+		fmt.Fprintf(w, "  %-10s %-20s %4d %5s %8s %9s  %s %s\n",
 			truncate(q.Group, 10),
-			truncate(q.Destination, 21),
+			truncate(q.Destination, 20),
 			q.Subscribers,
 			compact(uint64(q.Messages)),
 			byteSize(uint64(q.PendingBytes)),
@@ -131,6 +140,9 @@ func Queues(w io.Writer, queues []client.Queue, o Options) {
 			state,
 			pressure,
 		)
+	}
+	if custom {
+		fmt.Fprintf(w, "  %s\n", paint("* a policy of its own; 'gaebolg-cli queue reset' puts it back on the settings.", muted, o))
 	}
 }
 
@@ -165,7 +177,9 @@ func messages(w io.Writer, d client.Dispatch, r *Rates, o Options) {
 	row("delivered", d.Delivered, rate(func(r Rates) float64 { return r.Delivered }), "one per subscriber")
 	row("dropped", d.Dropped, rate(func(r Rates) float64 { return r.Dropped }), "no subscriber")
 	row("refused", refused(d), rate(func(r Rates) float64 { return r.Refused }),
-		fmt.Sprintf("%d full, %d too large, %d closing", d.RefusedFull, d.RefusedTooLarge, d.RefusedClosed))
+		fmt.Sprintf("%d full, %d too large, %d closing, %d paused",
+			d.RefusedFull, d.RefusedTooLarge, d.RefusedClosed, d.RefusedPaused))
+	row("purged", d.Purged, rate(func(r Rates) float64 { return r.Purged }), "dropped by a purge")
 	row("skipped", d.Skipped, rate(func(r Rates) float64 { return r.Skipped }), "subscriber too slow")
 }
 

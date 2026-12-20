@@ -1,7 +1,7 @@
 ======================================================================================
 Gaebolg Monitor                                                         127.0.0.1:7777
 ======================================================================================
-view=overview  at=10:02:03  queues=3
+view=overview  at=10:02:03  queues=4
 
 -- Server ----------------------------------------------------------------------------
   version      v0.3.0
@@ -14,21 +14,24 @@ view=overview  at=10:02:03  queues=3
 
 -- Messages --------------------------------------------------------------------------
                       total   per second
-  received             1200            -
+  received             1206            -
   queued               1100            -
   delivered            2100            -  one per subscriber
   dropped                40            -  no subscriber
-  refused                60            -  30 full, 20 too large, 10 closing
+  refused                66            -  30 full, 20 too large, 10 closing, 6 paused
+  purged                 12            -  dropped by a purge
   skipped                 5            -  subscriber too slow
 
 -- Errors sent -----------------------------------------------------------------------
   2000: 1   3200: 2
 
 -- Queues ----------------------------------------------------------------------------
-  GROUP      DESTINATION           SUBS  MSGS  PENDING    LIMIT  STATE PRESSURE
-  -----------------------------------------------------------------------------
-  default    /audit                   0  1.5K 700.0KiB   1.0MiB  open  [#####...]  68%
-  default    /orders/with/a/rathe~    2     3     900B     none  open  -
-  team-a     /prices                  1     9   1.1KiB    1000B  full  [########] 100%
+  GROUP      DESTINATION          SUBS  MSGS  PENDING     LIMIT  STATE  PRESSURE
+  ------------------------------------------------------------------------------
+  default    /audit                  0  1.5K 700.0KiB   *1.0MiB  open   [####...]  68%
+  default    /orders/with/a/rath~    2     3     900B      none  open   -
+  team-a     /prices                 1     9   1.1KiB     1000B  full   [#######] 100%
+  team-a     /quotes                 0     0       0B     *none  paused -
+  * a policy of its own; 'gaebolg-cli queue reset' puts it back on the settings.
 
 Ctrl+C to quit. --view overview|queues|runtime picks the view.

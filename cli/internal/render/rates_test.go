@@ -32,10 +32,12 @@ func TestRatesBetween(t *testing.T) {
 	cur.Dispatch.RefusedFull += 3
 	cur.Dispatch.RefusedTooLarge += 2
 	cur.Dispatch.RefusedClosed += 1
+	cur.Dispatch.RefusedPaused += 2
+	cur.Dispatch.Purged += 6
 	cur.Dispatch.Skipped += 4
 
 	got := RatesBetween(prev, cur)
-	want := Rates{Received: 100, Queued: 50, Delivered: 150, Dropped: 1, Refused: 3, Skipped: 2}
+	want := Rates{Received: 100, Queued: 50, Delivered: 150, Dropped: 1, Refused: 4, Purged: 3, Skipped: 2}
 	if got == nil || *got != want {
 		t.Errorf("RatesBetween = %+v, want %+v", got, want)
 	}
