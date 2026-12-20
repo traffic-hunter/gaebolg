@@ -92,10 +92,11 @@ go build ./...
 go test -race ./...
 ```
 
-The tool keeps its own copy of the monitor's JSON types. A snapshot fixture,
-`internal/monitor/testdata/snapshot.json`, is checked by the tests of both
-modules, so a change to the monitor's JSON must change the fixture and the
-tool together. The dashboard's expected output is in golden files under
+The tool keeps its own copy of the monitor's JSON types. Two fixtures under
+`internal/monitor/testdata`, `snapshot.json` and `settings.json`, are checked by
+the tests of both modules, so a change to the monitor's JSON must change the
+fixtures and the tool together. The expected output of the dashboard and the
+settings view is in golden files under
 `cli/internal/render/testdata`; after changing the output, rewrite them with
 `go test ./internal/render -update` from `cli/` and review the diff.
 
