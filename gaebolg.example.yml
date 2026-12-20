@@ -45,3 +45,10 @@ log:
   level: info
   # text or json. Logs go to standard error.
   format: text
+
+# Serve the server's state (connections, sessions, queues, message counts) as
+# JSON over HTTP at /monitor/snapshot, /monitor/queues and /monitor/health. The
+# monitor only reads. Without a token, anyone who can reach it can read it.
+#monitor:
+#  addr: 127.0.0.1:7777
+#  token: change-me

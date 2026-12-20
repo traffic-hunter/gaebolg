@@ -31,10 +31,11 @@ const yaml = "go.yaml.in/yaml/v3"
 func TestPackageBoundaries(t *testing.T) {
 	forbidden := map[string][]string{
 		".":                     {"internal/config", yaml},
-		"internal/transport":    {"internal/dispatch", "internal/stomp", "internal/transport/ws", "internal/config"},
-		"internal/transport/ws": {"internal/dispatch", "internal/stomp", "internal/config"},
-		"internal/dispatch":     {"internal/transport", "internal/transport/ws", "internal/stomp", "internal/config"},
-		"internal/stomp":        {"internal/transport/ws", "internal/config"},
+		"internal/transport":    {"internal/dispatch", "internal/stomp", "internal/transport/ws", "internal/config", "internal/monitor"},
+		"internal/transport/ws": {"internal/dispatch", "internal/stomp", "internal/config", "internal/monitor"},
+		"internal/dispatch":     {"internal/transport", "internal/transport/ws", "internal/stomp", "internal/config", "internal/monitor"},
+		"internal/stomp":        {"internal/transport/ws", "internal/config", "internal/monitor"},
+		"internal/monitor":      {"internal/transport", "internal/transport/ws", "internal/dispatch", "internal/stomp", "internal/config"},
 	}
 	for pkg, others := range forbidden {
 		got := deps(t, pkg)

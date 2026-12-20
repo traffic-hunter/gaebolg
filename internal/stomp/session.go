@@ -27,11 +27,12 @@ import (
 // session is the state of one client connection. Only the goroutine that runs
 // Handler.ServeConn reads and writes it, so it has no lock.
 type session struct {
-	opts *Options
-	c    Conn
-	d    *Decoder
-	id   string
-	log  *slog.Logger
+	opts   *Options
+	counts *counters // of the Handler
+	c      Conn
+	d      *Decoder
+	id     string
+	log    *slog.Logger
 
 	connected    bool          // CONNECT was accepted
 	closed       bool          // the session is over and the read loop must stop
@@ -139,7 +140,7 @@ func (s *session) connect(f Frame) {
 		e := codeUnsupportedVersion.frame(
 			fmt.Sprintf("Server speaks STOMP %s, client accepts %s", version, accept))
 		e.Headers = append(e.Headers, Header{HeaderVersion, version})
-		s.rejectWith(f, e)
+		s.rejectWith(f, codeUnsupportedVersion, e)
 		return
 	}
 
@@ -174,6 +175,7 @@ func (s *session) connect(f Frame) {
 	}
 
 	s.connected = true
+	s.counts.sessions.Add(1)
 	s.send(Frame{Command: Connected, Headers: []Header{
 		{HeaderSession, s.id},
 		{HeaderVersion, version},
@@ -208,12 +210,12 @@ func (s *session) receipt(f Frame) {
 
 // reject answers f with the ERROR frame for code and ends the session.
 func (s *session) reject(f Frame, code errorCode, detail string) {
-	s.rejectWith(f, code.frame(detail))
+	s.rejectWith(f, code, code.frame(detail))
 }
 
-// rejectWith answers f with the ERROR frame e and ends the session. In STOMP an ERROR
-// frame is always the last frame on its connection.
-func (s *session) rejectWith(f Frame, e Frame) {
+// rejectWith answers f with the ERROR frame e for code and ends the session. In STOMP an
+// ERROR frame is always the last frame on its connection.
+func (s *session) rejectWith(f Frame, code errorCode, e Frame) {
 	if id, ok := f.Header(HeaderReceipt); ok {
 		e.Headers = append(e.Headers, Header{HeaderReceiptID, id})
 	}
@@ -221,6 +223,7 @@ func (s *session) rejectWith(f Frame, e Frame) {
 	s.log.Warn("rejected the client; closing the connection",
 		"command", f.Command, "error", message, "detail", string(e.Body))
 
+	s.counts.errorSent(code)
 	s.send(e)
 	s.close()
 }

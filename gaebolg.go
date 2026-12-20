@@ -26,7 +26,8 @@
 // The server accepts connections, answers CONNECT, DISCONNECT and heartbeats, and delivers
 // what clients SEND to the clients that SUBSCRIBE to its destination. Each message gets a
 // single delivery attempt, so ACK, NACK and transactions are answered but change nothing.
-// Clients speak STOMP over TCP, or over WebSocket when [Config.WebSocketPath] is set.
+// Clients speak STOMP over TCP, or over WebSocket when [Config.WebSocketPath] is set. With
+// [Config.MonitorAddr], the server also serves its state as JSON over HTTP.
 package gaebolg
 
 import (
@@ -36,11 +37,13 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"net/http"
 	"strings"
 	"sync/atomic"
 	"time"
 
 	"github.com/traffic-hunter/gaebolg/internal/dispatch"
+	"github.com/traffic-hunter/gaebolg/internal/monitor"
 	"github.com/traffic-hunter/gaebolg/internal/stomp"
 	"github.com/traffic-hunter/gaebolg/internal/transport"
 	"github.com/traffic-hunter/gaebolg/internal/transport/ws"
@@ -97,14 +100,29 @@ type Config struct {
 	// SEND until it falls to this many bytes. It must be below MaxPendingBytes. The default
 	// is 3/4 of MaxPendingBytes.
 	ResumePendingBytes int
+
+	// MonitorAddr makes the server serve its state as JSON over HTTP on this address, such
+	// as "127.0.0.1:7777": connections, sessions, queues and counts of what happened to
+	// messages. The monitor only reads. The default, "", serves no monitor.
+	MonitorAddr string
+
+	// MonitorToken is the bearer token every monitor request must carry. Without one,
+	// anyone who can reach MonitorAddr can read the monitor.
+	MonitorToken string
 }
 
 // Server is a Gaebolg server.
 type Server struct {
 	addr      string
 	gateway   *dispatch.Gateway
+	handler   *stomp.Handler
 	transport *transport.Server
 	closed    atomic.Bool // set by Shutdown
+
+	monitorAddr string
+	monitor     *http.Server // nil without a MonitorAddr
+	startedAt   time.Time
+	log         *slog.Logger
 }
 
 // New returns a server with the settings in cfg. It does not listen yet.
@@ -129,8 +147,14 @@ func New(cfg Config) (*Server, error) {
 	if cfg.WebSocketPath != "" && !strings.HasPrefix(cfg.WebSocketPath, "/") {
 		return nil, fmt.Errorf("gaebolg: WebSocketPath is %q; it must start with \"/\"", cfg.WebSocketPath)
 	}
+	if cfg.MonitorToken != "" && cfg.MonitorAddr == "" {
+		return nil, errors.New("gaebolg: MonitorToken is set, but MonitorAddr is not")
+	}
 	if cfg.Addr == "" {
 		cfg.Addr = ":61613"
+	}
+	if cfg.Logger == nil {
+		cfg.Logger = slog.Default()
 	}
 
 	g := dispatch.NewGateway(dispatch.Options{
@@ -156,7 +180,27 @@ func New(cfg Config) (*Server, error) {
 		Logger:    cfg.Logger,
 		TLSConfig: cfg.TLSConfig,
 	})
-	return &Server{addr: cfg.Addr, gateway: g, transport: t}, nil
+	s := &Server{
+		addr:        cfg.Addr,
+		gateway:     g,
+		handler:     h,
+		transport:   t,
+		monitorAddr: cfg.MonitorAddr,
+		startedAt:   time.Now(),
+		log:         cfg.Logger,
+	}
+	if cfg.MonitorAddr != "" {
+		s.monitor = &http.Server{
+			Handler:           monitor.NewHandler(monitorSource{s}, cfg.MonitorToken),
+			ReadHeaderTimeout: 10 * time.Second,
+			ErrorLog:          slog.NewLogLogger(cfg.Logger.Handler(), slog.LevelWarn),
+		}
+		if cfg.MonitorToken == "" {
+			cfg.Logger.Warn("the monitor has no token; anyone who can reach it can read it",
+				"monitor", cfg.MonitorAddr)
+		}
+	}
+	return s, nil
 }
 
 // checkQueue checks the queue limits, which package dispatch would otherwise quietly turn
@@ -183,9 +227,9 @@ func checkHeartbeat(name string, d time.Duration) error {
 	return nil
 }
 
-// ListenAndServe listens on the configured address and serves clients until the server
-// stops. It always returns an error: ErrServerClosed after Shutdown, and otherwise the
-// error that stopped it.
+// ListenAndServe listens on the configured address, and on the monitor address if there is
+// one, and serves until the server stops. It always returns an error: ErrServerClosed after
+// Shutdown, and otherwise the error that stopped it.
 func (s *Server) ListenAndServe() error {
 	if s.closed.Load() {
 		return ErrServerClosed
@@ -194,7 +238,23 @@ func (s *Server) ListenAndServe() error {
 	if err != nil {
 		return err
 	}
+	if s.monitor != nil {
+		mln, err := net.Listen("tcp", s.monitorAddr)
+		if err != nil {
+			ln.Close()
+			return fmt.Errorf("gaebolg: monitor: %w", err)
+		}
+		go s.serveMonitor(mln)
+	}
 	return s.serve(ln)
+}
+
+// serveMonitor serves the monitor on ln until Shutdown. The tests call it with a listener
+// on a free port.
+func (s *Server) serveMonitor(ln net.Listener) {
+	if err := s.monitor.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		s.log.Error("the monitor stopped", "err", err)
+	}
 }
 
 // serve serves clients that connect to ln. The tests call it with a listener on a free
@@ -209,11 +269,18 @@ func (s *Server) serve(ln net.Listener) error {
 
 // Shutdown stops the server. It stops delivering messages and drops those still queued,
 // then stops accepting connections, closes every connection once the frames queued for it
-// are written, and waits for the sessions to end. If ctx ends first, it closes the
-// remaining connections at once and returns the error of ctx.
+// are written, and waits for the sessions to end. The monitor stops last, so it can be
+// read while the rest shuts down. If ctx ends first, it closes the remaining connections
+// at once and returns the error of ctx.
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.closed.Store(true)
 	// Delivery stops first, so no MESSAGE is queued on a connection that is closing.
 	s.gateway.Close()
-	return s.transport.Shutdown(ctx)
+	err := s.transport.Shutdown(ctx)
+	if s.monitor != nil {
+		if merr := s.monitor.Shutdown(ctx); err == nil {
+			err = merr
+		}
+	}
+	return err
 }

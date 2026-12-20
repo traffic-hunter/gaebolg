@@ -25,10 +25,12 @@ import (
 type queue struct {
 	maxBytes    int // 0 is no limit
 	resumeBytes int
+	counts      *counters // of the Gateway
 
 	mu           sync.Mutex // guards the fields below
 	pending      []Message
-	pendingBytes int  // Body bytes not yet given to every subscriber; counted only with a limit
+	messages     int  // messages not yet given to every subscriber
+	pendingBytes int  // Body bytes of those messages
 	full         bool // refusing messages until pendingBytes falls to resumeBytes
 	// Replaced on every change and never changed in place, so run can go through the
 	// slice it read after it lets go of mu.
@@ -39,10 +41,11 @@ type queue struct {
 	done chan struct{} // closed by close
 }
 
-func newQueue(maxBytes, resumeBytes int) *queue {
+func newQueue(maxBytes, resumeBytes int, counts *counters) *queue {
 	return &queue{
 		maxBytes:    maxBytes,
 		resumeBytes: resumeBytes,
+		counts:      counts,
 		wake:        make(chan struct{}, 1),
 		done:        make(chan struct{}),
 	}
@@ -54,20 +57,21 @@ func (q *queue) push(m Message) error {
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
+		q.counts.dropped.Add(1)
 		return nil
 	}
-	if q.maxBytes > 0 {
-		if q.full || q.pendingBytes+len(m.Body) > q.maxBytes {
-			// A queue that already holds no more than resumeBytes refuses only m and does
-			// not turn full.
-			q.full = q.pendingBytes > q.resumeBytes
-			q.mu.Unlock()
-			return ErrQueueFull
-		}
-		q.pendingBytes += len(m.Body)
+	if q.maxBytes > 0 && (q.full || q.pendingBytes+len(m.Body) > q.maxBytes) {
+		// A queue that already holds no more than resumeBytes refuses only m and does not
+		// turn full.
+		q.full = q.pendingBytes > q.resumeBytes
+		q.mu.Unlock()
+		return ErrQueueFull
 	}
 	q.pending = append(q.pending, m)
+	q.messages++
+	q.pendingBytes += len(m.Body)
 	q.mu.Unlock()
+	q.counts.queued.Add(1)
 
 	// Leave one wake-up signal; if one is already waiting, that is enough.
 	select {
@@ -81,6 +85,7 @@ func (q *queue) push(m Message) error {
 func (q *queue) release(n int) {
 	q.mu.Lock()
 	defer q.mu.Unlock()
+	q.messages--
 	q.pendingBytes -= n
 	if q.full && q.pendingBytes <= q.resumeBytes {
 		q.full = false
@@ -139,13 +144,32 @@ func (q *queue) run() {
 				default:
 				}
 				// A subscription cancelled since subs was read gets nothing more.
-				if !sub.cancelled.Load() {
-					sub.s.Deliver(m)
+				if sub.cancelled.Load() {
+					continue
+				}
+				if sub.s.Deliver(m) {
+					q.counts.delivered.Add(1)
+				} else {
+					q.counts.skipped.Add(1)
 				}
 			}
-			if q.maxBytes > 0 {
-				q.release(len(m.Body))
-			}
+			q.release(len(m.Body))
 		}
+	}
+}
+
+// stats returns what the queue holds now.
+func (q *queue) stats(r route) QueueStats {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return QueueStats{
+		Group:              r.group,
+		Destination:        r.destination,
+		Subscribers:        len(q.subs),
+		Messages:           q.messages,
+		PendingBytes:       q.pendingBytes,
+		MaxPendingBytes:    q.maxBytes,
+		ResumePendingBytes: q.resumeBytes,
+		Full:               q.full,
 	}
 }

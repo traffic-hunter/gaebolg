@@ -102,6 +102,9 @@ dispatch:
 log:
   level: debug
   format: json
+monitor:
+  addr: "0.0.0.0:7000"
+  token: s3cret
 `
 	cfg, err := Parse([]byte(in))
 	if err != nil {
@@ -118,6 +121,8 @@ log:
 		MaxSubscriptions:   10,
 		MaxPendingBytes:    4096,
 		ResumePendingBytes: 1024,
+		MonitorAddr:        "0.0.0.0:7000",
+		MonitorToken:       "s3cret",
 	}
 	if got := withoutLoggerAndTLS(cfg); got != want {
 		t.Errorf("got  %+v\nwant %+v", got, want)
@@ -165,6 +170,19 @@ func TestParseWebSocketWithoutPath(t *testing.T) {
 		}
 		if cfg.WebSocketPath != "/" {
 			t.Errorf("%q: WebSocketPath %q, want \"/\"", in, cfg.WebSocketPath)
+		}
+	}
+}
+
+// A monitor block with no address serves the monitor on this machine only.
+func TestParseMonitorWithoutAddr(t *testing.T) {
+	for _, in := range []string{"monitor: {}\n", "monitor:\n", "monitor:\n  token: s3cret\n"} {
+		cfg, err := Parse([]byte(in))
+		if err != nil {
+			t.Fatalf("%q: %v", in, err)
+		}
+		if cfg.MonitorAddr != "127.0.0.1:7777" {
+			t.Errorf("%q: MonitorAddr %q, want 127.0.0.1:7777", in, cfg.MonitorAddr)
 		}
 	}
 }

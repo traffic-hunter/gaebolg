@@ -271,6 +271,7 @@ func TestNewChecksConfig(t *testing.T) {
 		"ResumePendingBytes over the max": {MaxPendingBytes: 100, ResumePendingBytes: 200},
 		"ResumePendingBytes with no max":  {ResumePendingBytes: 50},
 		"WebSocketPath without a slash":   {WebSocketPath: "stomp"},
+		"MonitorToken without an address": {MonitorToken: "s3cret"},
 	}
 	for name, cfg := range bad {
 		if srv, err := New(cfg); err == nil {
@@ -288,6 +289,8 @@ func TestNewChecksConfig(t *testing.T) {
 		"a subscription limit":     {MaxSubscriptions: 1},
 		"WebSocket at the root":    {WebSocketPath: "/"},
 		"WebSocket at a path":      {WebSocketPath: "/stomp"},
+		"a monitor":                {MonitorAddr: "127.0.0.1:7777"},
+		"a monitor with a token":   {MonitorAddr: "127.0.0.1:7777", MonitorToken: "s3cret"},
 	}
 	for name, cfg := range good {
 		if _, err := New(cfg); err != nil {

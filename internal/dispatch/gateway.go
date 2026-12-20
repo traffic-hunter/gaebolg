@@ -66,6 +66,7 @@ type route struct {
 // destination in its group. Its methods may be called from many goroutines at once.
 type Gateway struct {
 	opts   Options
+	counts counters
 	mu     sync.Mutex
 	queues map[route]*queue // only routes that have subscribers
 	closed bool
@@ -108,7 +109,7 @@ func (g *Gateway) Subscribe(group, destination string, s Subscriber) (*Subscript
 	}
 	q := g.queues[r]
 	if q == nil {
-		q = newQueue(g.opts.MaxPendingBytes, g.opts.ResumePendingBytes)
+		q = newQueue(g.opts.MaxPendingBytes, g.opts.ResumePendingBytes, &g.counts)
 		g.queues[r] = q
 		g.wg.Go(q.run)
 	}
@@ -148,8 +149,10 @@ func (g *Gateway) Dispatch(m Message) error {
 		return err
 	}
 	m.Group = r.group
+	g.counts.received.Add(1)
 
 	if limit := g.opts.MaxPendingBytes; limit > 0 && len(m.Body) > limit {
+		g.counts.refusedTooLarge.Add(1)
 		return ErrMessageTooLarge
 	}
 
@@ -158,12 +161,18 @@ func (g *Gateway) Dispatch(m Message) error {
 	g.mu.Unlock()
 
 	if closed {
+		g.counts.refusedClosed.Add(1)
 		return ErrClosed
 	}
 	if q == nil {
+		g.counts.dropped.Add(1)
 		return nil
 	}
-	return q.push(m)
+	err = q.push(m)
+	if errors.Is(err, ErrQueueFull) {
+		g.counts.refusedFull.Add(1)
+	}
+	return err
 }
 
 // Close stops every queue and drops the messages still in them. It waits for each Deliver
