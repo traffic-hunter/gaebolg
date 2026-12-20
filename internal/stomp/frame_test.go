@@ -137,7 +137,7 @@ func TestFrameHeader(t *testing.T) {
 		{"Destination", "", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			got, ok := f.Header(tc.name)
+			got, ok := f.Header(HeaderName(tc.name))
 			if got != tc.want || ok != tc.wantOK {
 				t.Fatalf("Header(%q) = %q, %v, want %q, %v", tc.name, got, ok, tc.want, tc.wantOK)
 			}

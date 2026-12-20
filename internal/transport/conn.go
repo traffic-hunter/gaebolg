@@ -17,6 +17,7 @@ package transport
 import (
 	"net"
 	"sync"
+	"time"
 )
 
 // Conn is one accepted connection.
@@ -51,6 +52,12 @@ func newConn(nc net.Conn, high, low int) *Conn {
 // Read reads from the connection. Only the goroutine running Handler.Serve calls it.
 func (c *Conn) Read(p []byte) (int, error) {
 	return c.nc.Read(p)
+}
+
+// SetReadDeadline sets the time after which Read stops waiting and fails with an error that
+// wraps os.ErrDeadlineExceeded. The zero time means Read waits without a limit.
+func (c *Conn) SetReadDeadline(t time.Time) error {
+	return c.nc.SetReadDeadline(t)
 }
 
 // TrySend queues b for writing and returns at once.

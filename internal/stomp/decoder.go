@@ -32,30 +32,6 @@ var ErrInvalidFrame = errors.New("stomp: invalid frame")
 // ErrFrameTooLarge reports a frame longer than the decoder accepts.
 var ErrFrameTooLarge = errors.New("stomp: frame too large")
 
-// knownHeaders holds the header names the decoder keeps. They are the ones Titan uses.
-var knownHeaders = map[string]bool{
-	"accept-version": true,
-	"host":           true,
-	"login":          true,
-	"passcode":       true,
-	"heart-beat":     true,
-	"version":        true,
-	"session":        true,
-	"server":         true,
-	"destination":    true,
-	"id":             true,
-	"ack":            true,
-	"transaction":    true,
-	"receipt":        true,
-	"message-id":     true,
-	"subscription":   true,
-	"receipt-id":     true,
-	"message":        true,
-	"content-length": true,
-	"content-type":   true,
-	"group":          true,
-}
-
 // Decoder reads STOMP frames from a stream.
 type Decoder struct {
 	r *bufio.Reader
@@ -136,21 +112,22 @@ func (d *Decoder) readFrame() (Frame, error) {
 				return Frame{}, fmt.Errorf("%w: %v", ErrInvalidFrame, err)
 			}
 		}
-		if !knownHeaders[name] {
+		key := HeaderName(name)
+		if !key.known() {
 			continue
 		}
-		if _, seen := f.Header(name); seen {
+		if _, seen := f.Header(key); seen {
 			continue
 		}
 
-		if name == "content-length" {
+		if key == HeaderContentLength {
 			contentLength, err = strconv.Atoi(value)
 			if err != nil || contentLength < 0 {
 				return Frame{}, fmt.Errorf("%w: content-length %q", ErrInvalidFrame, value)
 			}
 		}
 
-		f.Headers = append(f.Headers, Header{name, value})
+		f.Headers = append(f.Headers, Header{key, value})
 	}
 
 	if contentLength >= 0 {

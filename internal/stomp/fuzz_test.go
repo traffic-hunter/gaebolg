@@ -76,9 +76,9 @@ func checkDecodedFrame(t *testing.T, f Frame) {
 	}
 
 	size := len(f.Command) + len(f.Body)
-	seen := map[string]bool{}
+	seen := map[HeaderName]bool{}
 	for _, h := range f.Headers {
-		if !knownHeaders[h.Name] {
+		if !h.Name.known() {
 			t.Errorf("header %q is not one the decoder keeps", h.Name)
 		}
 		if seen[h.Name] {

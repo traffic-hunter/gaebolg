@@ -19,7 +19,8 @@ Use Gaebolg for notifications, chat-style messaging, telemetry fanout, and live
 interaction backends where messages can be handled in memory. Gaebolg is not an
 in-process event bus or a durable broker replacement.
 
-> **Work in progress:** Gaebolg is being ported from Titan and cannot run yet.
+> **Work in progress:** Gaebolg is being ported from Titan. It accepts STOMP
+> connections but does not deliver messages yet.
 > There are no releases. Until the first release, use the
 > [Titan server](https://github.com/traffic-hunter/titan).
 

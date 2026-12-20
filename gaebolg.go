@@ -1,0 +1,153 @@
+// Copyright 2026 traffic-hunter
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+// Package gaebolg is a message dispatch server for STOMP 1.2. It is the Go port of the
+// Titan server, and a client written for Titan connects to it unchanged.
+//
+// A program that embeds the server makes one with [New], runs it with
+// [Server.ListenAndServe], and stops it with [Server.Shutdown]:
+//
+//	srv, err := gaebolg.New(gaebolg.Config{Addr: ":61613"})
+//	if err != nil {
+//		log.Fatal(err)
+//	}
+//	log.Fatal(srv.ListenAndServe())
+//
+// The server accepts connections and answers CONNECT, DISCONNECT and heartbeats. It does
+// not deliver messages yet, so SEND and SUBSCRIBE get an ERROR frame.
+package gaebolg
+
+import (
+	"context"
+	"crypto/tls"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net"
+	"sync/atomic"
+	"time"
+
+	"github.com/traffic-hunter/gaebolg/internal/stomp"
+	"github.com/traffic-hunter/gaebolg/internal/transport"
+)
+
+// ErrServerClosed is returned by [Server.ListenAndServe] after [Server.Shutdown] is called.
+var ErrServerClosed = errors.New("gaebolg: server closed")
+
+// Config holds the settings of a Server. The zero value uses the defaults.
+type Config struct {
+	// Addr is the TCP address to listen on, as "host:port". The default is ":61613".
+	Addr string
+
+	// TLSConfig makes the server speak TLS when it is set. It needs at least one certificate.
+	TLSConfig *tls.Config
+
+	// Logger is where the server logs. The default is slog.Default().
+	Logger *slog.Logger
+
+	// MaxFrameSize is the largest STOMP frame a client may send, in bytes. A larger frame
+	// gets an ERROR frame and the connection is closed. The default is 1 MiB.
+	MaxFrameSize int
+
+	// ConnectTimeout is the time a client has to send CONNECT after it connects. The
+	// default is 10 seconds, and a negative value turns the limit off.
+	ConnectTimeout time.Duration
+
+	// HeartbeatSend is the shortest interval at which the server sends heartbeats to a
+	// client that asks for them. The default is 1 second, and a negative value turns them
+	// off.
+	HeartbeatSend time.Duration
+
+	// HeartbeatReceive is the interval at which a client that can send heartbeats is asked
+	// to send them. A client that stays silent for twice the agreed interval is
+	// disconnected. The default is 1 second, and a negative value turns the check off.
+	HeartbeatReceive time.Duration
+}
+
+// Server is a Gaebolg server.
+type Server struct {
+	addr      string
+	transport *transport.Server
+	closed    atomic.Bool // set by Shutdown
+}
+
+// New returns a server with the settings in cfg. It does not listen yet.
+func New(cfg Config) (*Server, error) {
+	if cfg.MaxFrameSize < 0 {
+		return nil, fmt.Errorf("gaebolg: MaxFrameSize is %d; it cannot be negative", cfg.MaxFrameSize)
+	}
+	// A heart-beat header counts in milliseconds, so a shorter interval would be sent as 0,
+	// which means off.
+	if err := checkHeartbeat("HeartbeatSend", cfg.HeartbeatSend); err != nil {
+		return nil, err
+	}
+	if err := checkHeartbeat("HeartbeatReceive", cfg.HeartbeatReceive); err != nil {
+		return nil, err
+	}
+	if cfg.Addr == "" {
+		cfg.Addr = ":61613"
+	}
+
+	h := stomp.NewHandler(stomp.Options{
+		MaxFrameSize:     cfg.MaxFrameSize,
+		ConnectTimeout:   cfg.ConnectTimeout,
+		HeartbeatSend:    cfg.HeartbeatSend,
+		HeartbeatReceive: cfg.HeartbeatReceive,
+		Logger:           cfg.Logger,
+	})
+	t := transport.NewServer(h, transport.Options{
+		Logger:    cfg.Logger,
+		TLSConfig: cfg.TLSConfig,
+	})
+	return &Server{addr: cfg.Addr, transport: t}, nil
+}
+
+func checkHeartbeat(name string, d time.Duration) error {
+	if d > 0 && d < time.Millisecond {
+		return fmt.Errorf("gaebolg: %s is %v; it must be at least 1ms, or negative to turn it off", name, d)
+	}
+	return nil
+}
+
+// ListenAndServe listens on the configured address and serves clients until the server
+// stops. It always returns an error: ErrServerClosed after Shutdown, and otherwise the
+// error that stopped it.
+func (s *Server) ListenAndServe() error {
+	if s.closed.Load() {
+		return ErrServerClosed
+	}
+	ln, err := net.Listen("tcp", s.addr)
+	if err != nil {
+		return err
+	}
+	return s.serve(ln)
+}
+
+// serve serves clients that connect to ln. The tests call it with a listener on a free
+// port.
+func (s *Server) serve(ln net.Listener) error {
+	err := s.transport.Serve(ln)
+	if s.closed.Load() {
+		return ErrServerClosed
+	}
+	return err
+}
+
+// Shutdown stops the server. It stops accepting connections, closes every connection once
+// the frames queued for it are written, and waits for the sessions to end. If ctx ends
+// first, it closes the remaining connections at once and returns the error of ctx.
+func (s *Server) Shutdown(ctx context.Context) error {
+	s.closed.Store(true)
+	return s.transport.Shutdown(ctx)
+}
