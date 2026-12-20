@@ -18,6 +18,7 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -27,14 +28,34 @@ import (
 	"time"
 )
 
-// fakeSource answers with fixed values and records the group it was asked for.
+// fakeSource answers with fixed values and records the group it was asked for. Its
+// settings change as UpdateSettings is told, unless refuse is set.
 type fakeSource struct {
 	snapshot Snapshot
 	queues   []Queue
 	asked    string
+
+	settings Settings
+	refuse   error  // what UpdateSettings returns instead of changing the settings
+	updates  int    // calls of UpdateSettings
+	from     string // the address the last update came from
 }
 
 func (f *fakeSource) Snapshot() Snapshot { return f.snapshot }
+
+func (f *fakeSource) Settings() Settings { return f.settings }
+
+func (f *fakeSource) UpdateSettings(change func(*Settings), from string) (Settings, error) {
+	f.updates++
+	f.from = from
+	next := f.settings
+	change(&next)
+	if f.refuse != nil {
+		return f.settings, f.refuse
+	}
+	f.settings = next
+	return next, nil
+}
 
 func (f *fakeSource) Queues(group string) ([]Queue, error) {
 	f.asked = group
@@ -54,6 +75,11 @@ func newFake() *fakeSource {
 			Queues:      []Queue{{Group: "default", Destination: "/orders", Subscribers: 2}},
 		},
 		queues: []Queue{{Group: "default", Destination: "/orders", Subscribers: 2, Messages: 1, PendingBytes: 4}},
+		settings: Settings{
+			Log: LogSettings{Level: slog.LevelInfo},
+			Stomp: StompSettings{MaxFrameSize: 1 << 20, ConnectTimeout: Duration(10 * time.Second),
+				HeartbeatSend: Duration(time.Second), HeartbeatReceive: Duration(time.Second), MaxSubscriptions: 1000},
+		},
 	}
 }
 
@@ -160,7 +186,7 @@ func TestToken(t *testing.T) {
 	h := NewHandler(newFake(), "s3cret")
 
 	for _, auth := range []string{"", "Bearer wrong", "Bearer s3cret ", "bearer s3cret", "s3cret"} {
-		for _, path := range []string{"/monitor/health", "/monitor/snapshot", "/monitor/queues"} {
+		for _, path := range []string{"/monitor/health", "/monitor/snapshot", "/monitor/queues", "/monitor/settings"} {
 			rec := get(t, h, path, auth)
 			if rec.Code != http.StatusUnauthorized {
 				t.Errorf("%s with %q: status %d, want 401", path, auth, rec.Code)
@@ -173,6 +199,15 @@ func TestToken(t *testing.T) {
 	if rec := get(t, h, "/monitor/snapshot", "Bearer s3cret"); rec.Code != http.StatusOK {
 		t.Errorf("the right token: status %d, want 200", rec.Code)
 	}
+
+	src := newFake()
+	h = NewHandler(src, "s3cret")
+	if rec := patch(t, h, `{"stomp":{"maxSubscriptions":5}}`, "Bearer wrong"); rec.Code != http.StatusUnauthorized {
+		t.Errorf("PATCH with the wrong token: status %d, want 401", rec.Code)
+	}
+	if src.updates != 0 {
+		t.Errorf("PATCH with the wrong token called UpdateSettings %d times", src.updates)
+	}
 }
 
 func TestReadRuntime(t *testing.T) {
@@ -182,10 +217,22 @@ func TestReadRuntime(t *testing.T) {
 	}
 }
 
-// The command-line tool decodes the snapshot into its own types and checks them against
-// the same fixture, so a change to the JSON here must change the fixture, and then the tool.
+// The command-line tool decodes the snapshot and the settings into its own types and
+// checks them against the same fixtures, so a change to the JSON here must change the
+// fixture, and then the tool.
 func TestSnapshotMatchesTheFixture(t *testing.T) {
-	raw, err := os.ReadFile("testdata/snapshot.json")
+	checkFixture[Snapshot](t, "testdata/snapshot.json")
+}
+
+func TestSettingsMatchTheFixture(t *testing.T) {
+	checkFixture[Settings](t, "testdata/settings.json")
+}
+
+// checkFixture checks that T and the JSON in the file at path have the same keys.
+func checkFixture[T any](t *testing.T, path string) {
+	t.Helper()
+
+	raw, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,13 +240,13 @@ func TestSnapshotMatchesTheFixture(t *testing.T) {
 	// Every key of the fixture must have a field here...
 	dec := json.NewDecoder(bytes.NewReader(raw))
 	dec.DisallowUnknownFields()
-	var s Snapshot
-	if err := dec.Decode(&s); err != nil {
+	var v T
+	if err := dec.Decode(&v); err != nil {
 		t.Fatalf("decode the fixture: %v", err)
 	}
 
 	// ...and every field here must have a key in the fixture.
-	again, err := json.Marshal(s)
+	again, err := json.Marshal(v)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -211,6 +258,6 @@ func TestSnapshotMatchesTheFixture(t *testing.T) {
 		t.Fatal(err)
 	}
 	if !reflect.DeepEqual(got, want) {
-		t.Errorf("Snapshot does not match the fixture:\n got %s\nwant %s", again, raw)
+		t.Errorf("%T does not match the fixture:\n got %s\nwant %s", v, again, raw)
 	}
 }

@@ -16,8 +16,11 @@ package gaebolg
 
 import (
 	"encoding/json"
+	"log/slog"
 	"net"
 	"net/http"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -202,4 +205,107 @@ func TestListenAndServeReportsABadMonitorAddress(t *testing.T) {
 		t.Fatalf("the STOMP address is still taken: %v", err)
 	}
 	ln.Close()
+}
+
+// syncBuffer is a strings.Builder that several goroutines can write to.
+type syncBuffer struct {
+	mu sync.Mutex
+	b  strings.Builder
+}
+
+func (s *syncBuffer) Write(p []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.Write(p)
+}
+
+func (s *syncBuffer) String() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.b.String()
+}
+
+func TestMonitorChangesTheSettings(t *testing.T) {
+	var logged syncBuffer
+	level := new(slog.LevelVar)
+	srv, _, _ := start(t, Config{
+		MonitorAddr:  "127.0.0.1:0",
+		MonitorToken: "s3cret",
+		LogLevel:     level,
+		Logger:       slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: level})),
+	})
+	base := startMonitor(t, srv)
+
+	body := `{"log":{"level":"debug"},"stomp":{"heartbeatReceive":"off","maxSubscriptions":5},
+		"dispatch":{"maxPendingBytes":1000}}`
+	req, err := http.NewRequest(http.MethodPatch, base+"/monitor/settings", strings.NewReader(body))
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set("Authorization", "Bearer s3cret")
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		t.Fatalf("status %d, want 200", resp.StatusCode)
+	}
+	var answer monitor.Settings
+	if err := json.NewDecoder(resp.Body).Decode(&answer); err != nil {
+		t.Fatal(err)
+	}
+
+	want := Settings{LogLevel: slog.LevelDebug, MaxFrameSize: 1 << 20, ConnectTimeout: 10 * time.Second,
+		HeartbeatSend: time.Second, HeartbeatReceive: -1, MaxSubscriptions: 5,
+		MaxPendingBytes: 1000, ResumePendingBytes: 750}
+	if got := srv.Settings(); got != want {
+		t.Errorf("Settings() = %+v, want %+v", got, want)
+	}
+	if answer != toMonitorSettings(want) {
+		t.Errorf("the monitor answered %+v, want %+v", answer, toMonitorSettings(want))
+	}
+
+	var read monitor.Settings
+	if code := getJSON(t, base+"/monitor/settings", "s3cret", &read); code != http.StatusOK || read != answer {
+		t.Errorf("GET: status %d and %+v, want 200 and %+v", code, read, answer)
+	}
+
+	// The warning names the address the change came from.
+	if s := logged.String(); !strings.Contains(s, `msg="settings changed" remote=127.0.0.1:`) ||
+		!strings.Contains(s, `MaxSubscriptions="1000 -> 5"`) {
+		t.Errorf("the log is\n%s\nwant a warning with the remote address and the change", s)
+	}
+}
+
+func TestMonitorRefusesBadSettings(t *testing.T) {
+	srv, _, _ := start(t, Config{MonitorAddr: "127.0.0.1:0", MonitorToken: "s3cret"})
+	base := startMonitor(t, srv)
+	before := srv.Settings()
+
+	for _, body := range []string{
+		`{"stomp":{"maxSubscriptions":-1}}`,
+		`{"dispatch":{"maxPendingBytes":100,"resumePendingBytes":100}}`,
+		// The test logger has no LevelVar, so the level is fixed.
+		`{"log":{"level":"debug"}}`,
+	} {
+		req, err := http.NewRequest(http.MethodPatch, base+"/monitor/settings", strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer s3cret")
+		resp, err := http.DefaultClient.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var answer map[string]string
+		err = json.NewDecoder(resp.Body).Decode(&answer)
+		resp.Body.Close()
+		if err != nil || resp.StatusCode != http.StatusBadRequest || !strings.HasPrefix(answer["error"], "gaebolg: ") {
+			t.Errorf("%s: status %d and %v, want 400 and the server's error", body, resp.StatusCode, answer)
+		}
+	}
+	if after := srv.Settings(); after != before {
+		t.Errorf("the settings changed to %+v, want %+v", after, before)
+	}
 }

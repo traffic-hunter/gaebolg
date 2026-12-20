@@ -1,0 +1,16 @@
+{
+  "log": {
+    "level": "DEBUG"
+  },
+  "stomp": {
+    "maxFrameSize": 65536,
+    "connectTimeout": "5s",
+    "heartbeatSend": "2s",
+    "heartbeatReceive": "off",
+    "maxSubscriptions": 50
+  },
+  "dispatch": {
+    "maxPendingBytes": 1048576,
+    "resumePendingBytes": 786432
+  }
+}

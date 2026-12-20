@@ -92,6 +92,11 @@ func (s *Server) logLevel() slog.Level {
 // was, ResumePendingBytes goes back to its default. Every update that changes something is
 // logged as a warning.
 func (s *Server) UpdateSettings(change func(*Settings)) (Settings, error) {
+	return s.updateSettings(change)
+}
+
+// updateSettings is UpdateSettings, with attrs added to the warning that logs the change.
+func (s *Server) updateSettings(change func(*Settings), attrs ...any) (Settings, error) {
 	s.settingsMu.Lock()
 	defer s.settingsMu.Unlock()
 
@@ -127,7 +132,7 @@ func (s *Server) UpdateSettings(change func(*Settings)) (Settings, error) {
 	now := s.settings()
 	now.LogLevel = next.LogLevel
 	// Logged at the level before the change, so a move to error does not hide its own line.
-	logChanges(s.log, old, now)
+	logChanges(s.log, old, now, attrs)
 	if s.level != nil {
 		s.level.Set(next.LogLevel)
 	}
@@ -188,9 +193,10 @@ func checkQueue(maxBytes, resumeBytes int) error {
 	return nil
 }
 
-// logChanges logs the settings that differ between old and now, as one warning.
-func logChanges(log *slog.Logger, old, now Settings) {
-	var attrs []any
+// logChanges logs the settings that differ between old and now, as one warning that
+// starts with attrs.
+func logChanges(log *slog.Logger, old, now Settings, attrs []any) {
+	given := len(attrs)
 	add := func(name string, a, b any) {
 		if a != b {
 			attrs = append(attrs, name, fmt.Sprintf("%v -> %v", a, b))
@@ -204,7 +210,7 @@ func logChanges(log *slog.Logger, old, now Settings) {
 	add("MaxSubscriptions", old.MaxSubscriptions, now.MaxSubscriptions)
 	add("MaxPendingBytes", old.MaxPendingBytes, now.MaxPendingBytes)
 	add("ResumePendingBytes", old.ResumePendingBytes, now.ResumePendingBytes)
-	if len(attrs) > 0 {
+	if len(attrs) > given {
 		log.Warn("settings changed", attrs...)
 	}
 }

@@ -103,11 +103,18 @@ type Source interface {
 	// Queues returns the queues of group, or of every group when group is empty. An error
 	// means the group name is invalid.
 	Queues(group string) ([]Queue, error)
+	// Settings returns the settings in effect.
+	Settings() Settings
+	// UpdateSettings calls change with the settings in effect, puts in effect the settings
+	// change leaves, and returns the settings then in effect. An error means those
+	// settings are not valid, and nothing changed. from is the address the request came
+	// from, for the log.
+	UpdateSettings(change func(*Settings), from string) (Settings, error)
 }
 
 // NewHandler returns the HTTP handler of the monitor. With a token, every request must
 // carry it as "Authorization: Bearer <token>"; without one, the monitor is open to anyone
-// who can reach it.
+// who can reach it, but only for reading: a PATCH of the settings gets 403.
 func NewHandler(src Source, token string) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /monitor/health", func(w http.ResponseWriter, r *http.Request) {
@@ -119,7 +126,7 @@ func NewHandler(src Source, token string) http.Handler {
 	mux.HandleFunc("GET /monitor/queues", func(w http.ResponseWriter, r *http.Request) {
 		queues, err := src.Queues(r.URL.Query().Get("group"))
 		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
+			writeError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		if queues == nil {
@@ -127,6 +134,10 @@ func NewHandler(src Source, token string) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, queues)
 	})
+	mux.HandleFunc("GET /monitor/settings", func(w http.ResponseWriter, r *http.Request) {
+		writeJSON(w, http.StatusOK, src.Settings())
+	})
+	mux.HandleFunc("PATCH /monitor/settings", patchSettings(src, token))
 	if token == "" {
 		return mux
 	}
@@ -136,7 +147,7 @@ func NewHandler(src Source, token string) http.Handler {
 		// Compared in constant time, so the time a refusal takes does not give the token away.
 		if subtle.ConstantTimeCompare([]byte(r.Header.Get("Authorization")), want) != 1 {
 			w.Header().Set("WWW-Authenticate", "Bearer")
-			writeJSON(w, http.StatusUnauthorized, map[string]string{"error": "a valid bearer token is required"})
+			writeError(w, http.StatusUnauthorized, "a valid bearer token is required")
 			return
 		}
 		mux.ServeHTTP(w, r)

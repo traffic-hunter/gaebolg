@@ -111,11 +111,13 @@ type Config struct {
 
 	// MonitorAddr makes the server serve its state as JSON over HTTP on this address, such
 	// as "127.0.0.1:7777": connections, sessions, queues and counts of what happened to
-	// messages. The monitor only reads. The default, "", serves no monitor.
+	// messages, and the settings that Server.UpdateSettings can change. The default, "",
+	// serves no monitor.
 	MonitorAddr string
 
-	// MonitorToken is the bearer token every monitor request must carry. Without one,
-	// anyone who can reach MonitorAddr can read the monitor.
+	// MonitorToken is the bearer token every monitor request must carry. With it, the
+	// monitor also changes the settings. Without one, anyone who can reach MonitorAddr can
+	// read the monitor, and nobody can change the settings through it.
 	MonitorToken string
 }
 

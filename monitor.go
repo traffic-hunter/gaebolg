@@ -84,6 +84,49 @@ func (m monitorSource) Queues(group string) ([]monitor.Queue, error) {
 	return queues, nil
 }
 
+func (m monitorSource) Settings() monitor.Settings {
+	return toMonitorSettings(m.s.Settings())
+}
+
+func (m monitorSource) UpdateSettings(change func(*monitor.Settings), from string) (monitor.Settings, error) {
+	s, err := m.s.updateSettings(func(s *Settings) {
+		ms := toMonitorSettings(*s)
+		change(&ms)
+		*s = fromMonitorSettings(ms)
+	}, "remote", from)
+	return toMonitorSettings(s), err
+}
+
+func toMonitorSettings(s Settings) monitor.Settings {
+	return monitor.Settings{
+		Log: monitor.LogSettings{Level: s.LogLevel},
+		Stomp: monitor.StompSettings{
+			MaxFrameSize:     s.MaxFrameSize,
+			ConnectTimeout:   monitor.Duration(s.ConnectTimeout),
+			HeartbeatSend:    monitor.Duration(s.HeartbeatSend),
+			HeartbeatReceive: monitor.Duration(s.HeartbeatReceive),
+			MaxSubscriptions: s.MaxSubscriptions,
+		},
+		Dispatch: monitor.DispatchSettings{
+			MaxPendingBytes:    s.MaxPendingBytes,
+			ResumePendingBytes: s.ResumePendingBytes,
+		},
+	}
+}
+
+func fromMonitorSettings(s monitor.Settings) Settings {
+	return Settings{
+		LogLevel:           s.Log.Level,
+		MaxFrameSize:       s.Stomp.MaxFrameSize,
+		ConnectTimeout:     time.Duration(s.Stomp.ConnectTimeout),
+		HeartbeatSend:      time.Duration(s.Stomp.HeartbeatSend),
+		HeartbeatReceive:   time.Duration(s.Stomp.HeartbeatReceive),
+		MaxSubscriptions:   s.Stomp.MaxSubscriptions,
+		MaxPendingBytes:    s.Dispatch.MaxPendingBytes,
+		ResumePendingBytes: s.Dispatch.ResumePendingBytes,
+	}
+}
+
 // version returns the version of this module in the running binary, or "devel" when the
 // build does not say.
 func version() string {
