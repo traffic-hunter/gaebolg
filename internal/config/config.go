@@ -31,6 +31,10 @@ import (
 	"github.com/traffic-hunter/gaebolg"
 )
 
+// defaultMonitorAddr is where a monitor block with no address serves the monitor: on this
+// machine only.
+const defaultMonitorAddr = "127.0.0.1:7777"
+
 // file is the layout of a settings file. Fields that need more than YAML's own types are
 // kept as nodes, so an error can name the key and its line.
 type file struct {
@@ -40,6 +44,12 @@ type file struct {
 	Stomp     stomp      `yaml:"stomp"`
 	Dispatch  dispatch   `yaml:"dispatch"`
 	Log       logging    `yaml:"log"`
+	Monitor   *monitor   `yaml:"monitor"`
+}
+
+type monitor struct {
+	Addr  string `yaml:"addr"`
+	Token string `yaml:"token"`
 }
 
 type websocket struct {
@@ -109,6 +119,7 @@ func parse(data []byte) (gaebolg.Config, error) {
 	var present struct {
 		WebSocket yaml.Node `yaml:"websocket"`
 		TLS       yaml.Node `yaml:"tls"`
+		Monitor   yaml.Node `yaml:"monitor"`
 	}
 	if err := yaml.Unmarshal(data, &present); err != nil {
 		return gaebolg.Config{}, flatten(err)
@@ -118,6 +129,9 @@ func parse(data []byte) (gaebolg.Config, error) {
 	}
 	if f.TLS == nil && present.TLS.Kind != 0 {
 		f.TLS = &tlsFiles{}
+	}
+	if f.Monitor == nil && present.Monitor.Kind != 0 {
+		f.Monitor = &monitor{}
 	}
 
 	cfg := gaebolg.Config{
@@ -132,6 +146,13 @@ func parse(data []byte) (gaebolg.Config, error) {
 		if cfg.WebSocketPath == "" {
 			cfg.WebSocketPath = "/"
 		}
+	}
+	if f.Monitor != nil {
+		cfg.MonitorAddr = f.Monitor.Addr
+		if cfg.MonitorAddr == "" {
+			cfg.MonitorAddr = defaultMonitorAddr
+		}
+		cfg.MonitorToken = f.Monitor.Token
 	}
 
 	var err error

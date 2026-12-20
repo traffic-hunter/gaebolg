@@ -84,6 +84,13 @@ func (c *Conn) Writable() bool {
 	return c.writable && !c.closed
 }
 
+// queued returns the bytes in the send queue and whether TrySend would take more.
+func (c *Conn) queued() (int, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.pendingBytes, c.writable
+}
+
 // RemoteAddr returns the address of the peer.
 func (c *Conn) RemoteAddr() net.Addr {
 	return c.nc.RemoteAddr()

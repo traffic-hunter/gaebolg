@@ -78,7 +78,8 @@ func main() {
 		stopped <- srv.Shutdown(ctx)
 	}()
 
-	slog.Info("listening", "addr", cfg.Addr, "websocket-path", cfg.WebSocketPath, "tls", cfg.TLSConfig != nil)
+	slog.Info("listening", "addr", cfg.Addr, "websocket-path", cfg.WebSocketPath, "tls", cfg.TLSConfig != nil,
+		"monitor", cfg.MonitorAddr)
 	if err := srv.ListenAndServe(); !errors.Is(err, gaebolg.ErrServerClosed) {
 		slog.Error("stopped serving", "err", err)
 		os.Exit(1)

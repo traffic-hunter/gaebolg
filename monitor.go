@@ -1,0 +1,109 @@
+// Copyright 2026 traffic-hunter
+//
+// Licensed under the Apache License, Version 2.0 (the "License");
+// you may not use this file except in compliance with the License.
+// You may obtain a copy of the License at
+//
+//     https://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing, software
+// distributed under the License is distributed on an "AS IS" BASIS,
+// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+// See the License for the specific language governing permissions and
+// limitations under the License.
+
+package gaebolg
+
+import (
+	"runtime/debug"
+	"strconv"
+	"time"
+
+	"github.com/traffic-hunter/gaebolg/internal/monitor"
+)
+
+// modulePath is the path of this module, which names it in the build information.
+const modulePath = "github.com/traffic-hunter/gaebolg"
+
+// monitorSource reads the state of a Server for the monitor.
+type monitorSource struct{ s *Server }
+
+func (m monitorSource) Snapshot() monitor.Snapshot {
+	now := time.Now()
+	t := m.s.transport.Stats()
+	st := m.s.handler.Stats()
+	d := m.s.gateway.Stats()
+	queues, _ := m.Queues("")
+
+	errorsSent := make(map[string]uint64, len(st.ErrorsSent))
+	for code, n := range st.ErrorsSent {
+		errorsSent[strconv.Itoa(code)] = n
+	}
+
+	return monitor.Snapshot{
+		Server: monitor.Server{
+			Version:      version(),
+			StartedAt:    m.s.startedAt,
+			Timestamp:    now,
+			UptimeMillis: now.Sub(m.s.startedAt).Milliseconds(),
+		},
+		Runtime: monitor.ReadRuntime(),
+		Connections: monitor.Connections{
+			Current:       t.Connections,
+			Accepted:      t.Accepted,
+			Closed:        t.Closed,
+			Sessions:      st.Sessions,
+			Subscriptions: st.Subscriptions,
+		},
+		SendQueues: monitor.SendQueues{PendingBytes: t.PendingBytes, NotWritable: t.NotWritable},
+		Dispatch: monitor.Dispatch{
+			Received:        d.Received,
+			Queued:          d.Queued,
+			Dropped:         d.Dropped,
+			RefusedFull:     d.RefusedFull,
+			RefusedTooLarge: d.RefusedTooLarge,
+			RefusedClosed:   d.RefusedClosed,
+			Delivered:       d.Delivered,
+			Skipped:         d.Skipped,
+		},
+		Stomp:  monitor.Stomp{ErrorsSent: errorsSent},
+		Queues: queues,
+	}
+}
+
+func (m monitorSource) Queues(group string) ([]monitor.Queue, error) {
+	list, err := m.s.gateway.Queues(group)
+	if err != nil {
+		return nil, err
+	}
+	queues := make([]monitor.Queue, len(list))
+	for i, q := range list {
+		// The two types have the same fields, so one converts to the other.
+		queues[i] = monitor.Queue(q)
+	}
+	return queues, nil
+}
+
+// version returns the version of this module in the running binary, or "devel" when the
+// build does not say.
+func version() string {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return "devel"
+	}
+	v := info.Main.Version
+	if info.Main.Path != modulePath {
+		v = ""
+		for _, dep := range info.Deps {
+			if dep.Path == modulePath {
+				v = dep.Version
+			}
+		}
+	}
+	if v == "" || v == "(devel)" {
+		return "devel"
+	}
+	return v
+}
+
+var _ monitor.Source = monitorSource{}

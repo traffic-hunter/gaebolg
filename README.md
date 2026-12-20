@@ -71,6 +71,13 @@ Run the server with the example settings, which hold the defaults:
 go run ./cmd/gaebolg -config gaebolg.example.yml
 ```
 
+With a `monitor:` block in the settings, the server also serves its state as
+JSON over HTTP, on `127.0.0.1:7777` unless the block names another address:
+
+```bash
+curl -H "Authorization: Bearer <token>" http://127.0.0.1:7777/monitor/snapshot
+```
+
 Project policies and direction:
 
 - [Contributing](CONTRIBUTING.md)

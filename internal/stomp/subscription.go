@@ -90,6 +90,7 @@ func (s *session) subscribe(f Frame) {
 		s.subs = make(map[string]*subscription)
 	}
 	s.subs[id] = sub
+	s.counts.subscriptions.Add(1)
 	s.receipt(f)
 }
 
@@ -121,6 +122,7 @@ func (s *session) unsubscribe(f Frame) {
 
 	sub.sub.Cancel()
 	delete(s.subs, id)
+	s.counts.subscriptions.Add(-1)
 	s.receipt(f)
 }
 
@@ -130,5 +132,6 @@ func (s *session) unsubscribeAll() {
 	for _, sub := range s.subs {
 		sub.sub.Cancel()
 	}
+	s.counts.subscriptions.Add(-int64(len(s.subs)))
 	s.subs = nil
 }

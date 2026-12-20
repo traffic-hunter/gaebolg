@@ -64,7 +64,8 @@ var _ Conn = (*transport.Conn)(nil)
 // Handler serves each connection as a STOMP session. It is the transport.Handler of the
 // server.
 type Handler struct {
-	opts Options
+	opts   Options
+	counts counters
 }
 
 var _ transport.Handler = (*Handler)(nil)
@@ -113,14 +114,20 @@ func (h *Handler) Serve(ctx context.Context, c *transport.Conn) error {
 // frame ends the session, or the connection closes.
 func (h *Handler) ServeConn(_ context.Context, c Conn) error {
 	s := &session{
-		opts: &h.opts,
-		c:    c,
-		d:    NewDecoderSize(c, h.opts.MaxFrameSize),
-		id:   "session-" + rand.Text(),
+		opts:   &h.opts,
+		counts: &h.counts,
+		c:      c,
+		d:      NewDecoderSize(c, h.opts.MaxFrameSize),
+		id:     "session-" + rand.Text(),
 	}
 	s.log = h.opts.Logger.With("session", s.id, "remote", c.RemoteAddr())
 	defer s.ping.stop()
 	defer s.unsubscribeAll()
+	defer func() {
+		if s.connected {
+			h.counts.sessions.Add(-1)
+		}
+	}()
 
 	err := s.run()
 	if errors.Is(err, net.ErrClosed) {

@@ -44,10 +44,12 @@ type Server struct {
 	ctx    context.Context // passed to every handler; cancelled by Shutdown
 	cancel context.CancelFunc
 
-	mu           sync.Mutex // guards the three fields below
+	mu           sync.Mutex // guards the five fields below
 	ln           net.Listener
 	conns        map[*Conn]struct{}
 	shuttingDown bool
+	accepted     uint64
+	closed       uint64
 
 	wg sync.WaitGroup // one count per connection goroutine
 }
@@ -160,6 +162,7 @@ func (s *Server) add(c *Conn) bool {
 		return false
 	}
 	s.conns[c] = struct{}{}
+	s.accepted++
 	// Counting under mu keeps Add from running next to Shutdown's Wait.
 	s.wg.Add(1)
 	return true
@@ -168,6 +171,7 @@ func (s *Server) add(c *Conn) bool {
 func (s *Server) remove(c *Conn) {
 	s.mu.Lock()
 	delete(s.conns, c)
+	s.closed++
 	s.mu.Unlock()
 
 	s.wg.Done()
@@ -223,4 +227,30 @@ func (s *Server) setSocketOption(nc net.Conn) {
 		s.opts.Logger.Warn("could not set a socket option; serving the connection without it",
 			"remote", nc.RemoteAddr(), "err", err)
 	}
+}
+
+// Stats describes the connections of a Server at one moment.
+type Stats struct {
+	Connections  int    // connections being served now
+	Accepted     uint64 // connections served since the server started
+	Closed       uint64 // of those, the ones that have closed
+	PendingBytes int    // bytes queued in send queues and not yet written
+	NotWritable  int    // connections whose send queue is over the high watermark
+}
+
+// Stats returns the counts of the server. It visits every connection, so it costs more
+// with more connections.
+func (s *Server) Stats() Stats {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	st := Stats{Connections: len(s.conns), Accepted: s.accepted, Closed: s.closed}
+	for c := range s.conns {
+		pending, writable := c.queued()
+		st.PendingBytes += pending
+		if !writable {
+			st.NotWritable++
+		}
+	}
+	return st
 }
