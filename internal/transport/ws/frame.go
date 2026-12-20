@@ -41,6 +41,7 @@ func (op opcode) control() bool {
 // Status codes of a close frame (RFC 6455, section 7.4.1).
 const (
 	closeNormal         = 1000
+	closeGoingAway      = 1001
 	closeProtocolError  = 1002
 	closeInvalidPayload = 1007
 )

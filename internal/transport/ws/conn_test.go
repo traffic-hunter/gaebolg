@@ -25,6 +25,7 @@ import (
 	"log/slog"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -38,6 +39,14 @@ var quiet = slog.New(slog.DiscardHandler)
 // serveWS starts a server that upgrades connections and serves them with serve, and
 // returns its address.
 func serveWS(t *testing.T, serve func(context.Context, *Conn) error, opts Options) string {
+	t.Helper()
+
+	_, addr := startWS(t, serve, opts)
+	return addr
+}
+
+// startWS is serveWS that also returns the server.
+func startWS(t *testing.T, serve func(context.Context, *Conn) error, opts Options) (*transport.Server, string) {
 	t.Helper()
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -55,7 +64,7 @@ func serveWS(t *testing.T, serve func(context.Context, *Conn) error, opts Option
 		defer cancel()
 		srv.Shutdown(ctx)
 	})
-	return ln.Addr().String()
+	return srv, ln.Addr().String()
 }
 
 // client is the client side of a WebSocket connection in a test.
@@ -128,15 +137,45 @@ func (c *client) expect(op opcode, payload string) {
 	}
 }
 
-// expectClosed reads a close frame with code and then the end of the connection.
+// expectClosed reads a close frame with code, answers it, and then reads the end of the
+// connection.
 func (c *client) expectClosed(code uint16) {
+	c.t.Helper()
+
+	c.expectClose(code)
+	c.write(frame(true, opClose, closePayload(code, "")))
+	c.expectEOF()
+}
+
+// expectFailed reads a close frame with code and then the end of the connection, which
+// the server closes without waiting for an answer.
+func (c *client) expectFailed(code uint16) {
+	c.t.Helper()
+
+	c.expectClose(code)
+	c.expectEOF()
+}
+
+func (c *client) expectClose(code uint16) {
 	c.t.Helper()
 
 	op, payload := c.read()
 	if op != opClose || len(payload) < 2 || binary.BigEndian.Uint16([]byte(payload)) != code {
 		c.t.Fatalf("got opcode %d %q, want a close frame with %d", op, payload, code)
 	}
-	c.expectEOF()
+}
+
+// expectOpen checks that the server neither sends anything nor closes the connection
+// for a while.
+func (c *client) expectOpen() {
+	c.t.Helper()
+
+	c.conn.SetReadDeadline(time.Now().Add(100 * time.Millisecond))
+	b, err := c.br.ReadByte()
+	if !errors.Is(err, os.ErrDeadlineExceeded) {
+		c.t.Fatalf("got byte %#x, %v; want the connection open and quiet", b, err)
+	}
+	c.conn.SetReadDeadline(time.Now().Add(5 * time.Second))
 }
 
 func (c *client) expectEOF() {
@@ -210,7 +249,7 @@ func TestProtocolErrorClosesTheConnection(t *testing.T) {
 			c := dialWS(t, serveWS(t, echo(ended), Options{}))
 
 			c.write(tt.in)
-			c.expectClosed(tt.code)
+			c.expectFailed(tt.code)
 			var ce *closeError
 			if err := <-ended; !errors.As(err, &ce) {
 				t.Errorf("Read returned %v, want a close error", err)
@@ -326,5 +365,68 @@ func TestHandshakeTimeout(t *testing.T) {
 	c.expectEOF()
 	if d := time.Since(start); d > 2*time.Second {
 		t.Errorf("closed after %v, want about 100ms", d)
+	}
+}
+
+// After its close frame, the server reads on until the client answers with one.
+func TestServerCloseWaitsForTheClient(t *testing.T) {
+	c := dialWS(t, serveWS(t, func(_ context.Context, c *Conn) error {
+		c.CloseAfterFlush()
+		return nil
+	}, Options{}))
+
+	c.expectClose(closeNormal)
+	c.write(frames(frame(true, opText, "late"), frame(true, opPing, "p")))
+	c.expectOpen()
+
+	start := time.Now()
+	c.write(frame(true, opClose, closePayload(closeNormal, "")))
+	c.expectEOF()
+	if d := time.Since(start); d > time.Second {
+		t.Errorf("closed %v after the client's close frame, want at once", d)
+	}
+}
+
+// A client that never answers the close frame is cut off after closeWait.
+func TestServerCloseGivesUp(t *testing.T) {
+	// Registered before the server's cleanup, this runs after the server has shut down.
+	saved := closeWait
+	t.Cleanup(func() { closeWait = saved })
+	closeWait = 200 * time.Millisecond
+
+	c := dialWS(t, serveWS(t, func(_ context.Context, c *Conn) error {
+		c.CloseAfterFlush()
+		return nil
+	}, Options{}))
+
+	c.expectClose(closeNormal)
+	start := time.Now()
+	c.expectEOF()
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("closed after %v, want about %v", d, closeWait)
+	}
+}
+
+func TestShutdownSendsGoingAway(t *testing.T) {
+	ended := make(chan error, 1)
+	srv, addr := startWS(t, echo(ended), Options{})
+	c := dialWS(t, addr)
+	c.write(frame(true, opText, "hi"))
+	c.expect(opText, "hi")
+
+	returned := make(chan error, 1)
+	go func() { returned <- srv.Shutdown(context.Background()) }()
+
+	c.expectClosed(closeGoingAway)
+	if err := <-ended; err != io.EOF {
+		t.Errorf("Read returned %v, want io.EOF", err)
+	}
+	select {
+	case err := <-returned:
+		if err != nil {
+			t.Errorf("Shutdown returned %v", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Error("Shutdown did not return after the client answered")
 	}
 }

@@ -28,9 +28,10 @@ import (
 // larger than it are read past it, so it stays small to keep an idle connection cheap.
 const readBufferSize = 1 << 10
 
-// closeWait is how long a connection gets to write its close frame before the server
-// closes it anyway.
-const closeWait = 5 * time.Second
+// closeWait is how long a connection gets to write its close frame and to receive the
+// client's answer before the server closes it anyway. It is a variable so tests can
+// shorten it.
+var closeWait = 5 * time.Second
 
 // Options configures a Handler. The zero value uses the defaults.
 type Options struct {
@@ -63,8 +64,8 @@ func NewHandler(serve func(context.Context, *Conn) error, opts Options) *Handler
 }
 
 // Serve reads the upgrade request on c and answers it. When the upgrade succeeds, it calls
-// the function of the Handler and closes the connection with a close frame once that
-// returns.
+// the function of the Handler, and closes the connection with a close frame once that
+// returns or the server shuts down.
 func (h *Handler) Serve(ctx context.Context, c *transport.Conn) error {
 	if err := c.SetReadDeadline(time.Now().Add(h.opts.HandshakeTimeout)); err != nil {
 		return err
@@ -93,8 +94,10 @@ func (h *Handler) Serve(ctx context.Context, c *transport.Conn) error {
 	}
 
 	wc := newConn(c, br)
+	c.OnShutdown(wc.goAway)
 	err = h.serve(ctx, wc)
 	wc.CloseAfterFlush()
+	wc.drain()
 	closeAfterFlush(c)
 	return err
 }

@@ -327,3 +327,45 @@ func TestShutdownLeavesNoGoroutines(t *testing.T) {
 		t.Fatalf("%d goroutines after Shutdown, %d before the server started\n%s", after, before, stacks)
 	}
 }
+
+// goodbyeHandler says goodbye when the server shuts down, then closes the connection.
+type goodbyeHandler struct {
+	started chan struct{}
+}
+
+func (h goodbyeHandler) Serve(ctx context.Context, c *transport.Conn) error {
+	c.OnShutdown(func() {
+		c.Send([]byte("bye"))
+		c.CloseAfterFlush()
+	})
+	h.started <- struct{}{}
+	_, err := io.Copy(io.Discard, c)
+	return err
+}
+
+func TestShutdownCallsOnShutdown(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { ln.Close() })
+
+	h := goodbyeHandler{started: make(chan struct{}, 1)}
+	srv := transport.NewServer(h, transport.Options{})
+	go srv.Serve(ln)
+
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	<-h.started
+
+	shutdown(t, srv)
+
+	conn.SetReadDeadline(time.Now().Add(5 * time.Second))
+	got, err := io.ReadAll(conn)
+	if err != nil || string(got) != "bye" {
+		t.Fatalf("read %q, %v; want \"bye\" and then the end of the connection", got, err)
+	}
+}

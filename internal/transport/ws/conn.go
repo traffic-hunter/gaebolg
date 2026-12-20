@@ -18,6 +18,7 @@ import (
 	"bufio"
 	"encoding/binary"
 	"errors"
+	"io"
 	"net"
 	"sync"
 	"time"
@@ -28,15 +29,16 @@ import (
 // Conn is one WebSocket connection after the upgrade. It has the methods of
 // transport.Conn, so code written for one works on the other.
 type Conn struct {
-	c  *transport.Conn
-	rd reader
+	c    *transport.Conn
+	rd   reader
+	done chan struct{} // closed with the close frame
 
 	mu        sync.Mutex // guards closeSent, and keeps frames from different senders whole
 	closeSent bool
 }
 
 func newConn(c *transport.Conn, br *bufio.Reader) *Conn {
-	wc := &Conn{c: c}
+	wc := &Conn{c: c, done: make(chan struct{})}
 	wc.rd = reader{r: br, control: wc.control}
 	return wc
 }
@@ -48,7 +50,7 @@ func (c *Conn) Read(p []byte) (int, error) {
 	n, err := c.rd.Read(p)
 	var ce *closeError
 	if errors.As(err, &ce) {
-		c.closeWith(binary.BigEndian.AppendUint16(nil, ce.code))
+		c.closeWith(closeCode(ce.code))
 	}
 	return n, err
 }
@@ -59,7 +61,8 @@ func (c *Conn) control(op opcode, payload []byte) {
 	case opPing:
 		c.write(true, opPong, [][]byte{payload})
 	case opClose:
-		// Echoing the payload sends back the status code the client gave.
+		// Echoing the payload sends back the status code the client gave. When the server
+		// sent its close frame first, this is the answer to it, and nothing is echoed.
 		c.closeWith(payload)
 	}
 }
@@ -79,15 +82,17 @@ func (c *Conn) Send(b ...[]byte) error {
 	return nil
 }
 
-// CloseAfterFlush sends a close frame after what is queued and then closes the
-// connection, like transport.Conn.CloseAfterFlush.
+// CloseAfterFlush sends a close frame after what is queued, like
+// transport.Conn.CloseAfterFlush. The connection closes when the client answers with its
+// own close frame, which Read returns as io.EOF, or after closeWait.
 func (c *Conn) CloseAfterFlush() {
-	c.closeWith(binary.BigEndian.AppendUint16(nil, closeNormal))
+	c.startClose(closeNormal)
 }
 
-// Done is closed when the connection is closed.
+// Done is closed once the close frame is queued, whoever sent the first one. Nothing can be
+// sent after it.
 func (c *Conn) Done() <-chan struct{} {
-	return c.c.Done()
+	return c.done
 }
 
 // SetReadDeadline sets the time after which Read fails, like
@@ -101,11 +106,32 @@ func (c *Conn) RemoteAddr() net.Addr {
 	return c.c.RemoteAddr()
 }
 
+// goAway starts the closing handshake with 1001 (going away) when the server shuts down.
+func (c *Conn) goAway() {
+	c.startClose(closeGoingAway)
+}
+
+// startClose sends a close frame with code, unless one was sent already, and gives the
+// client closeWait to answer it before the connection is closed.
+func (c *Conn) startClose(code uint16) {
+	if c.write(true, opClose, [][]byte{closeCode(code)}) {
+		time.AfterFunc(closeWait, func() { c.c.Close() })
+	}
+}
+
 // closeWith sends a close frame with payload, unless one was sent already, and closes the
-// connection once it is written.
+// connection once it is written, without waiting for an answer.
 func (c *Conn) closeWith(payload []byte) {
 	c.write(true, opClose, [][]byte{payload})
 	c.c.CloseAfterFlush()
+}
+
+// drain reads and drops what the client sends until its close frame, so that the
+// connection closes as soon as the client answers.
+func (c *Conn) drain() {
+	if c.c.SetReadDeadline(time.Now().Add(closeWait)) == nil {
+		_, _ = io.Copy(io.Discard, c)
+	}
 }
 
 // write queues b as the payload of one frame. Nothing is written after a close frame.
@@ -128,11 +154,17 @@ func (c *Conn) write(force bool, op opcode, b [][]byte) bool {
 	}
 	if op == opClose {
 		c.closeSent = true
+		close(c.done)
 	}
 	if force {
 		return c.c.Send(frame...) == nil
 	}
 	return c.c.TrySend(frame...)
+}
+
+// closeCode returns the payload of a close frame with code and no reason.
+func closeCode(code uint16) []byte {
+	return binary.BigEndian.AppendUint16(nil, code)
 }
 
 // dataOpcode returns opText when b is UTF-8 and opBinary otherwise. A STOMP body may hold

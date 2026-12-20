@@ -111,8 +111,9 @@ func (s *Server) Serve(ln net.Listener) error {
 
 // Shutdown stops the server. It closes the listener, cancels the context
 // passed to handlers, closes every connection once its queued bytes are
-// written, and waits for the handlers to return. If ctx ends first, it closes
-// the remaining connections at once and returns ctx.Err().
+// written (or calls what Conn.OnShutdown set), and waits for the handlers to
+// return. If ctx ends first, it closes the remaining connections at once and
+// returns ctx.Err().
 func (s *Server) Shutdown(ctx context.Context) error {
 	s.mu.Lock()
 	s.shuttingDown = true
@@ -124,7 +125,7 @@ func (s *Server) Shutdown(ctx context.Context) error {
 	}
 
 	for c := range s.conns {
-		c.CloseAfterFlush()
+		c.shutdown()
 	}
 	s.mu.Unlock()
 

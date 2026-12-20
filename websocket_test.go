@@ -30,6 +30,7 @@ import (
 // text frame, and reads the payloads of the server's frames as one stream.
 type wsClient struct {
 	t    *testing.T
+	w    io.Writer
 	br   *bufio.Reader
 	send func(string)
 	left int // payload bytes of the current frame not yet read
@@ -60,7 +61,7 @@ func dialWS(t *testing.T, addr, path string) *wsClient {
 		t.Errorf("subprotocol %q, want v12.stomp", p)
 	}
 
-	c := &wsClient{t: t, br: br}
+	c := &wsClient{t: t, w: conn, br: br}
 	c.send = func(s string) {
 		t.Helper()
 
@@ -86,7 +87,7 @@ func dialWS(t *testing.T, addr, path string) *wsClient {
 	return c
 }
 
-// Read reads payload bytes. It returns io.EOF at a close frame.
+// Read reads payload bytes. At a close frame, it answers with one and returns io.EOF.
 func (c *wsClient) Read(p []byte) (int, error) {
 	for c.left == 0 {
 		op, n, err := c.header()
@@ -94,6 +95,12 @@ func (c *wsClient) Read(p []byte) (int, error) {
 			return 0, err
 		}
 		if op == 0x8 {
+			if _, err := c.br.Discard(n); err != nil {
+				return 0, err
+			}
+			if _, err := c.w.Write([]byte{0x88, 0x80, 1, 2, 3, 4}); err != nil {
+				return 0, err
+			}
 			return 0, io.EOF
 		}
 		c.left = n
@@ -188,6 +195,9 @@ func TestWebSocketDisconnect(t *testing.T) {
 
 	if _, err := c.d.ReadFrame(); err != io.EOF {
 		t.Errorf("after the receipt: got %v, want the close frame (io.EOF)", err)
+	}
+	if b, err := c.br.ReadByte(); err != io.EOF {
+		t.Errorf("after the close frames: got byte %#x, %v; want the connection closed", b, err)
 	}
 }
 

@@ -25,6 +25,11 @@
 // on a byte stream runs on it unchanged. Read answers ping and close frames itself, so a
 // connection needs no goroutine of its own.
 //
+// When the server closes first, with 1000 (normal) or with 1001 (going away) when the
+// server shuts down, it reads on until the client's close frame and then closes the TCP
+// connection, giving up after five seconds. A client that breaks the protocol gets a close
+// frame with the reason, and the connection is closed without waiting for an answer.
+//
 // The server speaks version 13 with no extensions, and picks the subprotocol [Subprotocol]
 // when the client offers it.
 package ws
