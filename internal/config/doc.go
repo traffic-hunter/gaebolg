@@ -12,7 +12,30 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-// Package config holds the settings of a Gaebolg server.
+// Package config reads the settings file of a Gaebolg server, a YAML document, into a
+// gaebolg.Config. Only the gaebolg command uses it; a program that embeds the server fills
+// in gaebolg.Config itself.
 //
-// It has no code yet.
+// Every key is optional, and a key that is not there keeps the server's default:
+//
+//	addr: ":61613"
+//	websocket:              # serve STOMP over WebSocket at this path instead of plain TCP
+//	  path: /stomp          # (default "/")
+//	tls:                    # speak TLS with this certificate and key, both PEM files
+//	  cert-file: /etc/gaebolg/tls.crt
+//	  key-file: /etc/gaebolg/tls.key
+//	stomp:
+//	  max-frame-size: 1048576
+//	  connect-timeout: 10s  # durations take a unit, or "off"
+//	  heartbeat-send: 1s
+//	  heartbeat-receive: 1s
+//	  max-subscriptions: 1000
+//	dispatch:
+//	  max-pending-bytes: 0  # 0 is no limit
+//	  resume-pending-bytes: 0
+//	log:
+//	  level: info           # debug, info, warn or error
+//	  format: text          # text or json
+//
+// A key the package does not know is an error, so a misspelt key does not go unnoticed.
 package config

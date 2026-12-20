@@ -18,7 +18,8 @@ interaction backends where messages can be handled in memory. Gaebolg is not an
 in-process event bus or a durable broker replacement.
 
 > **Work in progress:** Gaebolg delivers STOMP messages over TCP, TLS, and
-> WebSocket. A settings file is not done yet, and there are no releases.
+> WebSocket, and reads its settings from a YAML file. There are no releases
+> yet.
 
 ## Why Gaebolg?
 
@@ -62,6 +63,12 @@ Requirements:
 ```bash
 go build ./...
 go test ./...
+```
+
+Run the server with the example settings, which hold the defaults:
+
+```bash
+go run ./cmd/gaebolg -config gaebolg.example.yml
 ```
 
 Project policies and direction:
