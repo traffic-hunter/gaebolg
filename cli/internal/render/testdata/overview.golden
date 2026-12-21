@@ -14,7 +14,7 @@ view=overview  at=10:02:03  queues=4
 
 -- Messages --------------------------------------------------------------------------
                       total   per second
-  received             1206        120.0
+  received             1206        120.0  12 to a pattern
   queued               1100        110.0
   delivered            2100        210.5  one per subscriber
   dropped                40          0.0  no subscriber

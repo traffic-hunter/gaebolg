@@ -393,3 +393,42 @@ func TestMonitorChangesAQueue(t *testing.T) {
 		}
 	}
 }
+
+func TestMonitorRefusesAPatternForAQueue(t *testing.T) {
+	srv, _, _ := start(t, Config{MonitorAddr: "127.0.0.1:0", MonitorToken: "s3cret"})
+	base := startMonitor(t, srv)
+	subscribeHolder(t, srv, "", "/orders/a")
+
+	pattern := base + "/monitor/queues?destination=/orders/*"
+	for _, r := range []struct{ method, url, body string }{
+		{http.MethodPatch, pattern, `{"paused":true}`},
+		{http.MethodDelete, pattern, ""},
+		{http.MethodPost, base + "/monitor/queues/purge?destination=/orders/*", ""},
+	} {
+		var answer map[string]string
+		if code := sendJSON(t, r.method, r.url, "s3cret", r.body, &answer); code != http.StatusBadRequest ||
+			!strings.Contains(answer["error"], "is a pattern") {
+			t.Errorf("%s %s: status %d and %v, want 400 and that it is a pattern", r.method, r.url, code, answer)
+		}
+	}
+}
+
+func TestMonitorCountsSendsToAPattern(t *testing.T) {
+	srv, addr, _ := start(t, Config{MonitorAddr: "127.0.0.1:0"})
+	base := startMonitor(t, srv)
+
+	a := connected(t, addr)
+	a.subscribe("1", "/orders/a")
+	a.subscribe("2", "/orders/b")
+	b := connected(t, addr)
+	b.write("SEND\ndestination:/orders/*\nreceipt:s\n\nhi\x00")
+	b.expect(stomp.Receipt)
+
+	var s monitor.Snapshot
+	if getJSON(t, base+"/monitor/snapshot", "", &s) != http.StatusOK {
+		t.Fatal("the snapshot was refused")
+	}
+	if s.Dispatch.Received != 1 || s.Dispatch.Patterns != 1 || s.Dispatch.Queued != 2 {
+		t.Errorf("dispatch %+v, want one message received, sent to a pattern, and queued twice", s.Dispatch)
+	}
+}

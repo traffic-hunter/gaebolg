@@ -206,6 +206,8 @@ func TestQueueChangesRefuseBadArguments(t *testing.T) {
 		{"queue", "reset", ""},
 		{"queue", "limit", "/orders", "--max-pending-bytes", "many"},
 		{"queue", "purge"},
+		{"queue", "pause", "/orders/*"},
+		{"queue", "purge", "/**", "--yes"},
 	} {
 		if code, _, _ := run(append(args, "--addr", f.srv.URL)...); code != 2 {
 			t.Errorf("%v: exit status %d, want 2", args, code)

@@ -23,6 +23,7 @@ import (
 // Stats counts what a Gateway did with messages since it was made.
 type Stats struct {
 	Received        uint64 // Dispatch calls for a valid destination
+	Patterns        uint64 // of those, the calls for a pattern
 	Queued          uint64 // messages a queue took
 	Dropped         uint64 // messages nobody subscribed to
 	RefusedFull     uint64 // messages refused with ErrQueueFull
@@ -36,7 +37,7 @@ type Stats struct {
 
 // counters are the Stats of a Gateway as it counts them.
 type counters struct {
-	received, queued, dropped                   atomic.Uint64
+	received, patterns, queued, dropped         atomic.Uint64
 	refusedFull, refusedTooLarge, refusedClosed atomic.Uint64
 	refusedPaused, purged                       atomic.Uint64
 	delivered, skipped                          atomic.Uint64
@@ -63,6 +64,7 @@ func (g *Gateway) Stats() Stats {
 	c := &g.counts
 	return Stats{
 		Received:        c.received.Load(),
+		Patterns:        c.patterns.Load(),
 		Queued:          c.queued.Load(),
 		Dropped:         c.dropped.Load(),
 		RefusedFull:     c.refusedFull.Load(),

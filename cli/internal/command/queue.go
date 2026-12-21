@@ -19,6 +19,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strings"
 
 	"charm.land/huh/v2"
 	"github.com/spf13/cobra"
@@ -76,6 +77,9 @@ func queueTarget(cmd *cobra.Command, group *string) {
 func checkTarget(group, destination string) error {
 	if destination == "" {
 		return errors.New("name the destination, such as /orders")
+	}
+	if strings.Contains(destination, "*") {
+		return fmt.Errorf("%s is a pattern; a queue is changed by its own destination", destination)
 	}
 	if group != "" && !client.ValidGroup(group) {
 		return fmt.Errorf("invalid group %q", group)

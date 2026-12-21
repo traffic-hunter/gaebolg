@@ -260,6 +260,7 @@ func (g *Gateway) DispatchFanout(m Message) (Fanout, error) {
 	m.Group = r.group
 	g.counts.received.Add(1)
 	if IsPattern(r.destination) {
+		g.counts.patterns.Add(1)
 		return g.dispatchPattern(r, m)
 	}
 

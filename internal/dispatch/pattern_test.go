@@ -124,8 +124,8 @@ func TestPatternSendReachesEveryQueueItMatches(t *testing.T) {
 		}
 	}
 	other.none(t)
-	if s := g.Stats(); s.Received != 1 || s.Queued != 3 {
-		t.Fatalf("received %d and queued %d, want 1 and 3", s.Received, s.Queued)
+	if s := g.Stats(); s.Received != 1 || s.Patterns != 1 || s.Queued != 3 {
+		t.Fatalf("received %d, %d to a pattern, and queued %d; want 1, 1 and 3", s.Received, s.Patterns, s.Queued)
 	}
 }
 

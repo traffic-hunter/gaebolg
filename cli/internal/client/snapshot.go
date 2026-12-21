@@ -65,6 +65,7 @@ type SendQueues struct {
 // Dispatch counts what happened to the messages clients sent, since the server started.
 type Dispatch struct {
 	Received        uint64 `json:"received"`
+	Patterns        uint64 `json:"patterns"`
 	Queued          uint64 `json:"queued"`
 	Dropped         uint64 `json:"dropped"`
 	RefusedFull     uint64 `json:"refusedFull"`
