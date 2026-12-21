@@ -23,6 +23,7 @@ import (
 // goroutine of its own, so a slow subscriber holds up only its own destination. It lives
 // while the route has subscribers.
 type queue struct {
+	r      route
 	counts *counters // of the Gateway
 
 	mu           sync.Mutex // guards the fields below
@@ -42,8 +43,9 @@ type queue struct {
 	done chan struct{} // closed by close
 }
 
-func newQueue(p Policy, counts *counters) *queue {
+func newQueue(r route, p Policy, counts *counters) *queue {
 	return &queue{
+		r:           r,
 		counts:      counts,
 		paused:      p.Paused,
 		maxBytes:    p.MaxPendingBytes,
@@ -210,12 +212,12 @@ func (q *queue) run() {
 }
 
 // stats returns what the queue holds now.
-func (q *queue) stats(r route) QueueStats {
+func (q *queue) stats() QueueStats {
 	q.mu.Lock()
 	defer q.mu.Unlock()
 	return QueueStats{
-		Group:              r.group,
-		Destination:        r.destination,
+		Group:              q.r.group,
+		Destination:        q.r.destination,
 		Subscribers:        len(q.subs),
 		Messages:           q.messages,
 		PendingBytes:       q.pendingBytes,

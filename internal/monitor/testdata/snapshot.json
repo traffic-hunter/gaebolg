@@ -28,6 +28,7 @@
   },
   "dispatch": {
     "received": 106,
+    "patterns": 12,
     "queued": 90,
     "dropped": 4,
     "refusedFull": 3,

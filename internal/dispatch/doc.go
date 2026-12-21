@@ -36,6 +36,16 @@
 // dropped. [Gateway.Close] stops every queue and waits for their goroutines; the server
 // calls it before it closes the connections.
 //
+// A destination has at most [MaxDestinationSegments] segments and [MaxDestinationBytes]
+// bytes, so routing one message costs little however it is named.
+//
+// A destination can be a pattern: a segment of * stands for exactly one segment, and one
+// of ** for zero or more, so /queue/**/ee matches /queue/ee and /queue/a/b/ee. A pattern
+// subscription joins the queue of every destination in its group that the pattern
+// matches, and a destination only patterns match gets a queue with its first message.
+// [Gateway.Dispatch] to a pattern puts the message on the queue of every destination it
+// matches that has one. A Policy names one destination, never a pattern.
+//
 // A destination takes the limits of [Options] until [Gateway.SetPolicy] gives it a
 // [Policy] of its own, which can also pause it: a paused destination refuses every
 // message, and its queue still delivers what it holds. The policy outlives the queue, and

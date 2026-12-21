@@ -59,6 +59,7 @@ func (m monitorSource) Snapshot() monitor.Snapshot {
 		SendQueues: monitor.SendQueues{PendingBytes: t.PendingBytes, NotWritable: t.NotWritable},
 		Dispatch: monitor.Dispatch{
 			Received:        d.Received,
+			Patterns:        d.Patterns,
 			Queued:          d.Queued,
 			Dropped:         d.Dropped,
 			RefusedFull:     d.RefusedFull,

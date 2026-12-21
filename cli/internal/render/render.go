@@ -172,7 +172,8 @@ func messages(w io.Writer, d client.Dispatch, r *Rates, o Options) {
 	}
 
 	fmt.Fprintf(w, "  %-12s %12s %12s\n", "", paint("total", muted, o), paint("per second", muted, o))
-	row("received", d.Received, rate(func(r Rates) float64 { return r.Received }), "")
+	row("received", d.Received, rate(func(r Rates) float64 { return r.Received }),
+		fmt.Sprintf("%d to a pattern", d.Patterns))
 	row("queued", d.Queued, rate(func(r Rates) float64 { return r.Queued }), "")
 	row("delivered", d.Delivered, rate(func(r Rates) float64 { return r.Delivered }), "one per subscriber")
 	row("dropped", d.Dropped, rate(func(r Rates) float64 { return r.Dropped }), "no subscriber")

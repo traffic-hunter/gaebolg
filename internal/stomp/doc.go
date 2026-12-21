@@ -33,4 +33,10 @@
 // Every SEND gets a message-id: G-, the session id from CONNECTED, the time in UTC as
 // yyyyMMddHHmmssSSS, and the number of the SEND in its session. The MESSAGE frames, the
 // receipt and any ERROR frame for that SEND carry it, and the session logs under its id.
+//
+// A destination with a * or ** segment is a pattern. A SUBSCRIBE to a pattern gets the
+// messages of every destination it matches, each MESSAGE frame naming its own destination.
+// A SEND to a pattern reaches every destination that has a queue and matches it; its
+// receipt carries queued and refused headers, the number of queues that took the message
+// and that refused it, and it gets an ERROR frame only when every queue refused it.
 package stomp

@@ -62,7 +62,7 @@ func snapshot() client.Snapshot {
 		Connections: client.Connections{Current: 3, Accepted: 10, Closed: 7, Sessions: 2, Subscriptions: 4},
 		SendQueues:  client.SendQueues{PendingBytes: 2048, NotWritable: 1},
 		Dispatch: client.Dispatch{
-			Received: 1206, Queued: 1100, Dropped: 40, RefusedFull: 30, RefusedTooLarge: 20, RefusedClosed: 10,
+			Received: 1206, Patterns: 12, Queued: 1100, Dropped: 40, RefusedFull: 30, RefusedTooLarge: 20, RefusedClosed: 10,
 			RefusedPaused: 6, Purged: 12, Delivered: 2100, Skipped: 5,
 		},
 		Stomp: client.Stomp{ErrorsSent: map[string]uint64{"3200": 2, "2000": 1}},

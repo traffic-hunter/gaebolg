@@ -10,8 +10,9 @@ release promises, and priorities may change as the work goes on.
   watermarks for each connection, graceful shutdown), WebSocket, the STOMP
   frame codec, STOMP sessions, and in-memory dispatch (a queue for each
   destination with subscribers, fanout delivery, an optional byte limit for
-  each queue). The root `gaebolg` package puts them together, so the server
-  delivers messages over TCP, TLS, and WebSocket. The `gaebolg` command reads
+  each queue, and `*` and `**` patterns for SUBSCRIBE and SEND). The root
+  `gaebolg` package puts them together, so the server delivers messages over
+  TCP, TLS, and WebSocket. The `gaebolg` command reads
   its settings from a YAML file. A monitor serves the server's state as JSON
   over HTTP and, with a token, changes the log level and the limits for new
   connections and queues while the server runs. With the token it also
