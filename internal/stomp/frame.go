@@ -73,6 +73,8 @@ const (
 	HeaderContentLength HeaderName = "content-length"
 	HeaderContentType   HeaderName = "content-type"
 	HeaderGroup         HeaderName = "group"
+	HeaderQueued        HeaderName = "queued"
+	HeaderRefused       HeaderName = "refused"
 )
 
 // known reports whether n is one of the header names the decoder keeps.
@@ -81,7 +83,8 @@ func (n HeaderName) known() bool {
 	case HeaderAcceptVersion, HeaderHost, HeaderLogin, HeaderPasscode, HeaderHeartBeat,
 		HeaderVersion, HeaderSession, HeaderServer, HeaderDestination, HeaderID, HeaderAck,
 		HeaderTransaction, HeaderReceipt, HeaderMessageID, HeaderSubscription,
-		HeaderReceiptID, HeaderMessage, HeaderContentLength, HeaderContentType, HeaderGroup:
+		HeaderReceiptID, HeaderMessage, HeaderContentLength, HeaderContentType, HeaderGroup,
+		HeaderQueued, HeaderRefused:
 		return true
 	}
 	return false

@@ -152,7 +152,7 @@ func (g *Gateway) Subscribe(group, destination string, s Subscriber) (*Subscript
 		return nil, ErrClosed
 	}
 	sub := &Subscription{g: g, r: r, s: s}
-	if isPattern(r.destination) {
+	if IsPattern(r.destination) {
 		path := r.segments()
 		g.patterns.put(path, sub)
 		for _, q := range g.paths.search(path) {
@@ -188,7 +188,7 @@ func (sub *Subscription) Cancel() {
 	if g.closed {
 		return // Close has closed the queues already
 	}
-	if isPattern(sub.r.destination) {
+	if IsPattern(sub.r.destination) {
 		g.patterns.delete(sub.r.segments(), sub)
 	}
 	for _, q := range sub.queues {
@@ -229,6 +229,12 @@ func (g *Gateway) patternsLocked(r route) []*Subscription {
 	return g.patterns.match(r.segments())
 }
 
+// Fanout is how many queues a message went to.
+type Fanout struct {
+	Queued  int // queues that took the message
+	Refused int // queues that refused it
+}
+
 // Dispatch queues m for every subscriber of its destination in its group, those of the
 // patterns that match it included, and returns without waiting for them. A message nobody
 // subscribed to is dropped, and a subscriber that skips m does not stop the others. It
@@ -240,13 +246,20 @@ func (g *Gateway) patternsLocked(r route) []*Subscription {
 // Destination of each. It returns an error only when every one of those queues refuses
 // m, and then the first.
 func (g *Gateway) Dispatch(m Message) error {
+	_, err := g.DispatchFanout(m)
+	return err
+}
+
+// DispatchFanout is Dispatch that also tells how many queues took m and how many refused
+// it.
+func (g *Gateway) DispatchFanout(m Message) (Fanout, error) {
 	r, err := newRoute(m.Group, m.Destination)
 	if err != nil {
-		return err
+		return Fanout{}, err
 	}
 	m.Group = r.group
 	g.counts.received.Add(1)
-	if isPattern(r.destination) {
+	if IsPattern(r.destination) {
 		return g.dispatchPattern(r, m)
 	}
 
@@ -264,8 +277,10 @@ func (g *Gateway) Dispatch(m Message) error {
 	}
 	g.mu.Unlock()
 
+	var f Fanout
 	if q != nil {
 		err = q.push(m)
+		f = fanoutOf(err)
 	} else {
 		// Too large is about the message alone, so it is refused even with no subscriber.
 		switch {
@@ -281,11 +296,11 @@ func (g *Gateway) Dispatch(m Message) error {
 	}
 
 	g.countRefused(err)
-	return err
+	return f, err
 }
 
-// dispatchPattern is Dispatch of m to the destinations the pattern r matches.
-func (g *Gateway) dispatchPattern(r route, m Message) error {
+// dispatchPattern is DispatchFanout of m to the destinations the pattern r matches.
+func (g *Gateway) dispatchPattern(r route, m Message) (Fanout, error) {
 	g.mu.Lock()
 	closed := g.closed
 	var queues []*queue
@@ -296,28 +311,37 @@ func (g *Gateway) dispatchPattern(r route, m Message) error {
 
 	if closed {
 		g.countRefused(ErrClosed)
-		return ErrClosed
+		return Fanout{}, ErrClosed
 	}
 	if len(queues) == 0 {
 		g.counts.dropped.Add(1)
-		return nil
+		return Fanout{}, nil
 	}
+	var f Fanout
 	var first error
-	taken := false
 	for _, q := range queues {
 		m.Destination = q.r.destination
 		err := q.push(m)
 		g.countRefused(err)
-		if err == nil {
-			taken = true
-		} else if first == nil {
+		one := fanoutOf(err)
+		f.Queued += one.Queued
+		f.Refused += one.Refused
+		if err != nil && first == nil {
 			first = err
 		}
 	}
-	if taken {
-		return nil
+	if f.Queued > 0 {
+		return f, nil
 	}
-	return first
+	return f, first
+}
+
+// fanoutOf is the Fanout of a push to one queue that returned err.
+func fanoutOf(err error) Fanout {
+	if err != nil {
+		return Fanout{Refused: 1}
+	}
+	return Fanout{Queued: 1}
 }
 
 // countRefused counts a message a queue refused with err, if it did.
@@ -372,7 +396,7 @@ func newRoute(group, destination string) (route, error) {
 // exactRoute is newRoute for one destination, which a pattern is not.
 func exactRoute(group, destination string) (route, error) {
 	r, err := newRoute(group, destination)
-	if err == nil && isPattern(destination) {
+	if err == nil && IsPattern(destination) {
 		return route{}, fmt.Errorf("%w: %q is a pattern, not one destination", ErrInvalidDestination, destination)
 	}
 	return r, err

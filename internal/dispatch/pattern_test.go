@@ -186,6 +186,48 @@ func TestPatternSendFailsWhenEveryQueueRefusesIt(t *testing.T) {
 	}
 }
 
+func TestFanoutCountsTheQueues(t *testing.T) {
+	g := NewGateway(Options{})
+	subscribe(t, g, "", "/orders/a", newRecorder())
+	subscribe(t, g, "", "/orders/b", newRecorder())
+	subscribe(t, g, "", "/orders/c", newRecorder())
+	setPolicy(t, g, "/orders/c", pause)
+
+	cases := []struct {
+		destination string
+		want        Fanout
+	}{
+		{"/orders/*", Fanout{Queued: 2, Refused: 1}},
+		{"/payments/*", Fanout{}},
+		{"/orders/a", Fanout{Queued: 1}},
+		{"/payments", Fanout{}},
+	}
+	for _, tc := range cases {
+		got, err := g.DispatchFanout(Message{Destination: tc.destination})
+		if err != nil || got != tc.want {
+			t.Errorf("DispatchFanout to %s = %+v, %v, want %+v, nil", tc.destination, got, err, tc.want)
+		}
+	}
+
+	got, err := g.DispatchFanout(Message{Destination: "/orders/c"})
+	if !errors.Is(err, ErrPaused) || got != (Fanout{Refused: 1}) {
+		t.Errorf("DispatchFanout to a paused queue = %+v, %v, want {Refused:1}, ErrPaused", got, err)
+	}
+}
+
+func TestIsPattern(t *testing.T) {
+	for destination, want := range map[string]bool{
+		"/orders":      false,
+		"/orders/*":    true,
+		"/**":          true,
+		"/queue/**/ee": true,
+	} {
+		if got := IsPattern(destination); got != want {
+			t.Errorf("IsPattern(%q) = %v, want %v", destination, got, want)
+		}
+	}
+}
+
 func TestPatternSendAfterCloseIsRefused(t *testing.T) {
 	g := NewGateway(Options{})
 	subscribe(t, g, "", "/orders/a", newRecorder())

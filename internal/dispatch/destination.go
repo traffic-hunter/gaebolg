@@ -41,8 +41,8 @@ func checkDestination(path string) error {
 	return nil
 }
 
-// isPattern reports whether a valid destination is a pattern.
-func isPattern(path string) bool {
+// IsPattern reports whether a valid destination is a pattern.
+func IsPattern(path string) bool {
 	return strings.Contains(path, anyOne)
 }
 

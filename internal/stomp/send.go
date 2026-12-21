@@ -27,7 +27,8 @@ import (
 // handleSend answers a SEND frame: it dispatches the body to the subscribers of the
 // destination and sends the receipt once the message is queued, not once it is delivered.
 // Every SEND gets a message-id, which the receipt or the ERROR frame for it carries, so
-// the sender can find its message in the server's log.
+// the sender can find its message in the server's log. The receipt of a SEND to a pattern
+// also tells how many queues took the message and how many refused it.
 func (s *session) handleSend(f Frame) {
 	s.sent++
 	id := messageID(s.id, time.Now(), s.sent)
@@ -40,7 +41,7 @@ func (s *session) handleSend(f Frame) {
 	group, _ := f.Header(HeaderGroup)
 	contentType, _ := f.Header(HeaderContentType)
 
-	err := s.opts.Gateway.Dispatch(dispatch.Message{
+	fanout, err := s.opts.Gateway.DispatchFanout(dispatch.Message{
 		ID:          id,
 		Group:       group,
 		Destination: destination,
@@ -51,7 +52,15 @@ func (s *session) handleSend(f Frame) {
 		s.sendFailed(f, id, err, group, destination)
 		return
 	}
-	s.receipt(f, Header{HeaderMessageID, id})
+	if !dispatch.IsPattern(destination) {
+		s.receipt(f, Header{HeaderMessageID, id})
+		return
+	}
+	s.receipt(f,
+		Header{HeaderMessageID, id},
+		Header{HeaderQueued, strconv.Itoa(fanout.Queued)},
+		Header{HeaderRefused, strconv.Itoa(fanout.Refused)},
+	)
 }
 
 // sendFailed answers a SEND that Gateway.Dispatch refused with the ERROR frame for err.
