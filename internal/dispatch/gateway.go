@@ -16,6 +16,7 @@ package dispatch
 
 import (
 	"errors"
+	"fmt"
 	"sync"
 	"sync/atomic"
 )
@@ -61,9 +62,16 @@ type Subscriber interface {
 }
 
 // route names the subscribers a message goes to: those of one destination in one group.
+// The destination of a pattern subscription or a pattern Dispatch is a pattern.
 type route struct {
 	group       string
 	destination string
+}
+
+// segments returns where r sits in the trees of a Gateway: its group, then the segments
+// of its destination.
+func (r route) segments() []string {
+	return append([]string{r.group}, segments(r.destination)...)
 }
 
 // Gateway takes the messages clients send and hands each one to the queue of its
@@ -71,19 +79,22 @@ type route struct {
 type Gateway struct {
 	counts   counters
 	mu       sync.Mutex
-	opts     Options          // what new queues get, with the defaults filled in
-	queues   map[route]*queue // only routes that have subscribers
-	policies map[route]Policy // routes with a policy of their own, with or without a queue
+	opts     Options             // what new queues get, with the defaults filled in
+	queues   map[route]*queue    // only routes that have subscribers
+	paths    tree[*queue]        // the same queues, by their segments
+	patterns tree[*Subscription] // the pattern subscriptions, by their segments
+	policies map[route]Policy    // routes with a policy of their own, with or without a queue
 	closed   bool
 	wg       sync.WaitGroup // one count per queue goroutine, including those of queues Cancel closed
 }
 
-// Subscription is one subscriber's subscription to one destination.
+// Subscription is one subscriber's subscription to one destination, or to every
+// destination a pattern matches.
 type Subscription struct {
 	g         *Gateway
-	q         *queue
 	r         route
 	s         Subscriber
+	queues    []*queue // those it is a subscriber of; guarded by g.mu
 	cancelled atomic.Bool
 }
 
@@ -127,7 +138,8 @@ func withDefaults(opts Options) Options {
 }
 
 // Subscribe has s given the messages dispatched to destination in group from now on. An
-// empty group is DefaultGroup.
+// empty group is DefaultGroup. A pattern destination subscribes s to every destination
+// it matches: s joins the queue of each, and of each that gets a queue later.
 func (g *Gateway) Subscribe(group, destination string, s Subscriber) (*Subscription, error) {
 	r, err := newRoute(group, destination)
 	if err != nil {
@@ -139,16 +151,27 @@ func (g *Gateway) Subscribe(group, destination string, s Subscriber) (*Subscript
 	if g.closed {
 		return nil, ErrClosed
 	}
+	sub := &Subscription{g: g, r: r, s: s}
+	if isPattern(r.destination) {
+		path := r.segments()
+		g.patterns.put(path, sub)
+		for _, q := range g.paths.search(path) {
+			sub.join(q)
+		}
+		return sub, nil
+	}
 	q := g.queues[r]
 	if q == nil {
-		p, _ := g.policyLocked(r)
-		q = newQueue(p, &g.counts)
-		g.queues[r] = q
-		g.wg.Go(q.run)
+		q = g.startLocked(r, g.patternsLocked(r))
 	}
-	sub := &Subscription{g: g, q: q, r: r, s: s}
-	q.add(sub)
+	sub.join(q)
 	return sub, nil
+}
+
+// join makes sub a subscriber of q. g.mu must be held.
+func (sub *Subscription) join(q *queue) {
+	q.add(sub)
+	sub.queues = append(sub.queues, q)
 }
 
 // Cancel ends the subscription. A Deliver that is running may finish, but none starts
@@ -163,20 +186,59 @@ func (sub *Subscription) Cancel() {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 	if g.closed {
-		return // Close has closed the queue already
+		return // Close has closed the queues already
 	}
-	if sub.q.remove(sub) == 0 {
-		delete(g.queues, sub.r)
-		sub.q.close()
+	if isPattern(sub.r.destination) {
+		g.patterns.delete(sub.r.segments(), sub)
 	}
+	for _, q := range sub.queues {
+		if q.remove(sub) == 0 {
+			g.stopLocked(q)
+		}
+	}
+	sub.queues = nil
 }
 
-// Dispatch queues m for every subscriber of its destination in its group and returns
-// without waiting for them. A message nobody subscribed to is dropped, and a subscriber
-// that skips m does not stop the others. It returns ErrQueueFull or ErrMessageTooLarge
-// when m is over the limits of the policy in effect for its destination; ErrPaused when
-// that policy pauses it; ErrClosed after Close; and an error for an invalid group or
-// destination.
+// startLocked makes the queue of r, which has none, with subs as its first subscribers.
+// g.mu must be held.
+func (g *Gateway) startLocked(r route, subs []*Subscription) *queue {
+	p, _ := g.policyLocked(r)
+	q := newQueue(r, p, &g.counts)
+	g.queues[r] = q
+	g.paths.put(r.segments(), q)
+	for _, sub := range subs {
+		sub.join(q)
+	}
+	g.wg.Go(q.run)
+	return q
+}
+
+// stopLocked takes away q, which has no subscriber left. g.mu must be held.
+func (g *Gateway) stopLocked(q *queue) {
+	delete(g.queues, q.r)
+	g.paths.delete(q.r.segments(), q)
+	q.close()
+}
+
+// patternsLocked returns the pattern subscriptions that match r, a destination. g.mu must
+// be held.
+func (g *Gateway) patternsLocked(r route) []*Subscription {
+	if g.patterns.root.children[r.group] == nil {
+		return nil // the group has no pattern subscription, so nothing to walk
+	}
+	return g.patterns.match(r.segments())
+}
+
+// Dispatch queues m for every subscriber of its destination in its group, those of the
+// patterns that match it included, and returns without waiting for them. A message nobody
+// subscribed to is dropped, and a subscriber that skips m does not stop the others. It
+// returns ErrQueueFull or ErrMessageTooLarge when m is over the limits of the policy in
+// effect for its destination; ErrPaused when that policy pauses it; ErrClosed after Close;
+// and an error for an invalid group or destination.
+//
+// A pattern destination sends m to the queue of every destination it matches, with the
+// Destination of each. It returns an error only when every one of those queues refuses
+// m, and then the first.
 func (g *Gateway) Dispatch(m Message) error {
 	r, err := newRoute(m.Group, m.Destination)
 	if err != nil {
@@ -184,9 +246,18 @@ func (g *Gateway) Dispatch(m Message) error {
 	}
 	m.Group = r.group
 	g.counts.received.Add(1)
+	if isPattern(r.destination) {
+		return g.dispatchPattern(r, m)
+	}
 
 	g.mu.Lock()
 	closed, q := g.closed, g.queues[r]
+	if q == nil && !closed {
+		// Patterns that match a destination with no subscriber of its own get it a queue.
+		if subs := g.patternsLocked(r); len(subs) > 0 {
+			q = g.startLocked(r, subs)
+		}
+	}
 	p, own := g.policies[r]
 	if !own {
 		p = g.opts.policy()
@@ -209,6 +280,48 @@ func (g *Gateway) Dispatch(m Message) error {
 		}
 	}
 
+	g.countRefused(err)
+	return err
+}
+
+// dispatchPattern is Dispatch of m to the destinations the pattern r matches.
+func (g *Gateway) dispatchPattern(r route, m Message) error {
+	g.mu.Lock()
+	closed := g.closed
+	var queues []*queue
+	if !closed {
+		queues = g.paths.search(r.segments())
+	}
+	g.mu.Unlock()
+
+	if closed {
+		g.countRefused(ErrClosed)
+		return ErrClosed
+	}
+	if len(queues) == 0 {
+		g.counts.dropped.Add(1)
+		return nil
+	}
+	var first error
+	taken := false
+	for _, q := range queues {
+		m.Destination = q.r.destination
+		err := q.push(m)
+		g.countRefused(err)
+		if err == nil {
+			taken = true
+		} else if first == nil {
+			first = err
+		}
+	}
+	if taken {
+		return nil
+	}
+	return first
+}
+
+// countRefused counts a message a queue refused with err, if it did.
+func (g *Gateway) countRefused(err error) {
 	switch err {
 	case ErrMessageTooLarge:
 		g.counts.refusedTooLarge.Add(1)
@@ -219,7 +332,6 @@ func (g *Gateway) Dispatch(m Message) error {
 	case ErrQueueFull:
 		g.counts.refusedFull.Add(1)
 	}
-	return err
 }
 
 // Close stops every queue and drops the messages still in them. It waits for each Deliver
@@ -234,6 +346,7 @@ func (g *Gateway) Close() {
 	g.closed = true
 	queues := g.queues
 	g.queues = make(map[route]*queue)
+	g.paths, g.patterns = tree[*queue]{}, tree[*Subscription]{}
 	g.mu.Unlock()
 
 	for _, q := range queues {
@@ -254,4 +367,13 @@ func newRoute(group, destination string) (route, error) {
 		return route{}, err
 	}
 	return route{group, destination}, nil
+}
+
+// exactRoute is newRoute for one destination, which a pattern is not.
+func exactRoute(group, destination string) (route, error) {
+	r, err := newRoute(group, destination)
+	if err == nil && isPattern(destination) {
+		return route{}, fmt.Errorf("%w: %q is a pattern, not one destination", ErrInvalidDestination, destination)
+	}
+	return r, err
 }

@@ -27,8 +27,13 @@ func TestCheckDestinationAccepts(t *testing.T) {
 		"/a",
 		"/a/b/c/d",
 		"/Orders_2026-12",
-		"/orders/*", // a trailing /* is part of the name; nothing matches it as a pattern
-		"/a/b/*",
+		"/orders/*",
+		"/orders/**",
+		"/*",
+		"/**",
+		"/orders/*/created",
+		"/queue/**/ee",
+		"/a/**/b/**/c",
 	} {
 		t.Run(path, func(t *testing.T) {
 			if err := checkDestination(path); err != nil {
@@ -42,19 +47,19 @@ func TestCheckDestinationRejects(t *testing.T) {
 	for _, path := range []string{
 		"",
 		"/",
-		"orders",            // no leading slash
-		"//orders",          // empty segment
-		"/orders/",          // trailing slash
-		"/orders//created",  // empty segment in the middle
-		"/*",                // a wildcard needs a segment before it
-		"/orders/*/created", // a wildcard only at the end
-		"/orders/**",        // one star only
-		"/orders*",          // a star is a segment of its own
-		"/or ders",          // space
-		"/orders.created",   // dot
-		"/orders\n",         // a line feed at the end must not slip past the end anchor
-		" /orders",          // leading space
-		"/주문",               // ASCII letters only
+		"orders",           // no leading slash
+		"//orders",         // empty segment
+		"/orders/",         // trailing slash
+		"/orders//created", // empty segment in the middle
+		"/orders*",         // a wildcard is a segment of its own
+		"/or*ders",         // a wildcard is a segment of its own
+		"/orders/***",      // two stars at most
+		"/orders/*/",       // trailing slash
+		"/or ders",         // space
+		"/orders.created",  // dot
+		"/orders\n",        // a line feed at the end must not slip past the end anchor
+		" /orders",         // leading space
+		"/주문",              // ASCII letters only
 	} {
 		t.Run(path, func(t *testing.T) {
 			err := checkDestination(path)

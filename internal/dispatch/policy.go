@@ -44,7 +44,7 @@ func (p Policy) withDefaults() Policy {
 // The policy in effect is the destination's own, or else that of its queue, or else the
 // one Options gives a new queue. Its limits are read as NewGateway reads those of Options.
 func (g *Gateway) SetPolicy(group, destination string, change func(*Policy) error) (old, now Policy, err error) {
-	r, err := newRoute(group, destination)
+	r, err := exactRoute(group, destination)
 	if err != nil {
 		return Policy{}, Policy{}, err
 	}
@@ -69,7 +69,7 @@ func (g *Gateway) SetPolicy(group, destination string, change func(*Policy) erro
 // of the options at once. It returns the policy before and after; a destination with no
 // policy of its own keeps the one it has.
 func (g *Gateway) ResetPolicy(group, destination string) (old, now Policy, err error) {
-	r, err := newRoute(group, destination)
+	r, err := exactRoute(group, destination)
 	if err != nil {
 		return Policy{}, Policy{}, err
 	}
@@ -93,7 +93,7 @@ func (g *Gateway) ResetPolicy(group, destination string) (old, now Policy, err e
 // has taken up are still delivered. It returns ErrNoQueue for a destination without
 // subscribers.
 func (g *Gateway) Purge(group, destination string) (messages, bytes int, err error) {
-	r, err := newRoute(group, destination)
+	r, err := exactRoute(group, destination)
 	if err != nil {
 		return 0, 0, err
 	}

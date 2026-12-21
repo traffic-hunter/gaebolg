@@ -104,7 +104,7 @@ func (g *Gateway) Queues(group string) ([]QueueStats, error) {
 	// Each queue is read outside g.mu, so Dispatch and Subscribe do not wait on the list.
 	list := make([]QueueStats, 0, len(routes))
 	for r, q := range routes {
-		s := q.stats(r)
+		s := q.stats()
 		_, s.Custom = own[r]
 		list = append(list, s)
 	}

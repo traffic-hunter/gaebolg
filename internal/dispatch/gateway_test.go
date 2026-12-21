@@ -131,7 +131,7 @@ func TestDispatchMatchesDestinationExactly(t *testing.T) {
 
 	others := map[string]*recorder{
 		"/orders/created": newRecorder(),
-		"/orders/*":       newRecorder(), // a name, not a pattern
+		"/orders/*":       newRecorder(), // one segment below /orders, so not /orders itself
 		"/order":          newRecorder(),
 	}
 	for destination, r := range others {
