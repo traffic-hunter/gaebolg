@@ -36,6 +36,9 @@
 // dropped. [Gateway.Close] stops every queue and waits for their goroutines; the server
 // calls it before it closes the connections.
 //
+// A destination has at most [MaxDestinationSegments] segments and [MaxDestinationBytes]
+// bytes, so routing one message costs little however it is named.
+//
 // A destination can be a pattern: a segment of * stands for exactly one segment, and one
 // of ** for zero or more, so /queue/**/ee matches /queue/ee and /queue/a/b/ee. A pattern
 // subscription joins the queue of every destination in its group that the pattern

@@ -55,14 +55,18 @@ clustering, or guaranteed recovery across server restarts is required.
 
 ## Destinations
 
-A destination is one or more segments, each a `/` followed by letters, digits,
-`_`, or `-`, such as `/orders/created`. The `group` header of SUBSCRIBE and SEND
-puts it in a group named with up to 64 of the same characters; without the
-header it is in the group `default`. A message never leaves its group.
+A destination is one to eight segments, each a `/` followed by letters,
+digits, `_`, or `-`, such as `/orders/created`, and at most 256 bytes in all.
+The limits keep the cost of routing one message small. The `group` header of
+SUBSCRIBE and SEND puts it in a group named with up to 64 of the same
+characters; without the header it is in the group `default`. A message never
+leaves its group.
 
 A segment of `*` or `**` makes the destination a pattern. `*` matches exactly
 one segment, and `**` matches zero or more. Either may stand anywhere and more
 than once, but always as a whole segment: `/orders/ord*` is not a destination.
+A wildcard counts toward the eight segments, though `**` matches destinations
+of any depth up to the limit.
 
 | Pattern        | Matches                                     | Does not match           |
 | -------------- | ------------------------------------------- | ------------------------ |

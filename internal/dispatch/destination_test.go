@@ -34,6 +34,9 @@ func TestCheckDestinationAccepts(t *testing.T) {
 		"/orders/*/created",
 		"/queue/**/ee",
 		"/a/**/b/**/c",
+		"/a/b/c/d/e/f/g/h",             // MaxDestinationSegments
+		"/**/b/*/d/e/f/g/h",            // a wildcard counts as a segment
+		"/" + strings.Repeat("a", 255), // MaxDestinationBytes
 	} {
 		t.Run(path, func(t *testing.T) {
 			if err := checkDestination(path); err != nil {
@@ -65,6 +68,24 @@ func TestCheckDestinationRejects(t *testing.T) {
 			err := checkDestination(path)
 			if !errors.Is(err, ErrInvalidDestination) {
 				t.Fatalf("checkDestination(%q) returned %v, want ErrInvalidDestination", path, err)
+			}
+		})
+	}
+}
+
+func TestCheckDestinationLimits(t *testing.T) {
+	for _, tc := range []struct {
+		path, reason string
+	}{
+		{"/a/b/c/d/e/f/g/h/i", "9 segments; at most 8"},
+		{"/a/**/**/d/e/f/g/h/i", "9 segments; at most 8"},
+		{"/" + strings.Repeat("a", 256), "257 bytes; at most 256"},
+		{strings.Repeat("/a", 200), "400 bytes; at most 256"},
+	} {
+		t.Run(tc.reason, func(t *testing.T) {
+			err := checkDestination(tc.path)
+			if !errors.Is(err, ErrInvalidDestination) || !strings.Contains(err.Error(), tc.reason) {
+				t.Fatalf("checkDestination(%.20q...) returned %v, want ErrInvalidDestination with %q", tc.path, err, tc.reason)
 			}
 		})
 	}
@@ -107,6 +128,7 @@ func TestNormalizeGroupRejects(t *testing.T) {
 		{"dot", "team.a"},
 		{"slash", "/team"},
 		{"not ASCII", "팀"},
+		{"line feed at the end", "team\n"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			got, err := normalizeGroup(tc.in)

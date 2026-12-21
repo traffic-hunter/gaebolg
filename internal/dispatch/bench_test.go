@@ -99,3 +99,12 @@ func BenchmarkDispatchPattern(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkCheckDestination checks a destination of MaxDestinationSegments segments.
+func BenchmarkCheckDestination(b *testing.B) {
+	for b.Loop() {
+		if err := checkDestination("/s0/s1/s2/s3/s4/s5/s6/**"); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
