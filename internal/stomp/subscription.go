@@ -27,18 +27,23 @@ import (
 type subscription struct {
 	id  string // the id header of the SUBSCRIBE frame
 	c   Conn
+	ack bool // the client is to acknowledge each message
 	sub *dispatch.Subscription
 }
 
 // Deliver queues the MESSAGE frame for m. It runs on a goroutine of the Gateway, not the
 // session's. A client whose queue is over its high watermark misses m.
 func (s *subscription) Deliver(m dispatch.Message) bool {
-	headers := make([]Header, 0, 6)
+	headers := make([]Header, 0, 7+len(m.Headers))
 	headers = append(headers,
 		Header{HeaderDestination, m.Destination},
 		Header{HeaderSubscription, s.id},
 		Header{HeaderMessageID, m.ID},
 	)
+	if s.ack {
+		// The id the ACK or NACK for m is to name.
+		headers = append(headers, Header{HeaderAck, m.ID})
+	}
 	if m.Group != dispatch.DefaultGroup {
 		headers = append(headers, Header{HeaderGroup, m.Group})
 	}
@@ -48,13 +53,16 @@ func (s *subscription) Deliver(m dispatch.Message) bool {
 	if len(m.Body) > 0 {
 		headers = append(headers, Header{HeaderContentLength, strconv.Itoa(len(m.Body))})
 	}
+	for _, h := range m.Headers {
+		headers = append(headers, Header{HeaderName(h.Name), h.Value})
+	}
 
 	f := Frame{Command: Message, Headers: headers, Body: m.Body}
 	return s.c.TrySend(f.AppendTo(nil))
 }
 
-// subscribe answers a SUBSCRIBE frame. The ack header is not read: ACK and NACK only check
-// that they name a message.
+// subscribe answers a SUBSCRIBE frame. The ack header only decides whether messages carry an
+// id to acknowledge: every delivery is a single attempt, so nothing waits for an ACK.
 func (s *session) subscribe(f Frame) {
 	id, hasID := f.Header(HeaderID)
 	destination, hasDestination := f.Header(HeaderDestination)
@@ -78,7 +86,8 @@ func (s *session) subscribe(f Frame) {
 	}
 
 	group, _ := f.Header(HeaderGroup)
-	sub := &subscription{id: id, c: s.c}
+	ack, _ := f.Header(HeaderAck)
+	sub := &subscription{id: id, c: s.c, ack: ack == "client" || ack == "client-individual"}
 	var err error
 	sub.sub, err = s.opts.Gateway.Subscribe(group, destination, sub)
 	if err != nil {

@@ -22,8 +22,8 @@ import (
 
 const DefaultGroup = "default"
 
-// A destination is segments that each start with a slash and hold letters, digits, _ or
-// -. A segment of * or ** makes it a pattern: * stands for exactly one segment, ** for
+// A destination is segments that each start with a slash and hold letters, digits, _, -
+// or dots. A segment of * or ** makes it a pattern: * stands for exactly one segment, ** for
 // zero or more. The limits keep the cost of routing one message small.
 const (
 	MaxDestinationSegments = 8   // a wildcard segment counts as one
@@ -56,18 +56,19 @@ func checkDestination(path string) error {
 	return nil
 }
 
-// validSegment reports whether s is a segment of a destination: a name, * or **.
+// validSegment reports whether s is a segment of a destination: *, ** or one or more
+// letters, digits, _, - or dots.
 func validSegment(s string) bool {
-	return s == anyOne || s == anyMany || validName(s)
+	return s == anyOne || s == anyMany || validName(s, ".")
 }
 
-// validName reports whether s is one or more letters, digits, _ or -.
-func validName(s string) bool {
+// validName reports whether s is one or more letters, digits, _, - or characters of extra.
+func validName(s, extra string) bool {
 	if s == "" {
 		return false
 	}
 	for i := range len(s) {
-		if !nameByte(s[i]) {
+		if !nameByte(s[i]) && strings.IndexByte(extra, s[i]) < 0 {
 			return false
 		}
 	}
@@ -101,7 +102,7 @@ func normalizeGroup(name string) (string, error) {
 	if strings.TrimSpace(name) == "" {
 		return DefaultGroup, nil
 	}
-	if len(name) > maxGroupBytes || !validName(name) {
+	if len(name) > maxGroupBytes || !validName(name, "") {
 		return "", fmt.Errorf("%w: %q", ErrInvalidGroup, name)
 	}
 

@@ -20,6 +20,10 @@ import (
 )
 
 func escapeHeader(s string) string {
+	if !strings.ContainsAny(s, "\\:\r\n") {
+		return s
+	}
+
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		switch c := s[i]; c {

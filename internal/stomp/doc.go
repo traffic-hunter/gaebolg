@@ -16,8 +16,8 @@
 // session of each connection.
 //
 // A [Decoder] reads frames from a stream and [Frame.AppendTo] writes one. The decoder trims
-// header names and values, keeps only the header names the server uses, and reads a frame
-// of at most [DefaultMaxFrameSize] bytes unless [NewDecoderSize] sets another limit.
+// header names and values, and reads a frame of at most [MaxHeaders] headers and of at most
+// [DefaultMaxFrameSize] bytes unless [NewDecoderSize] sets another limit.
 //
 // A [Handler] serves a [Conn] as a session: a connection of package transport, or a
 // WebSocket connection that has the same methods. It answers CONNECT with CONNECTED, agrees
@@ -29,6 +29,9 @@
 // since every delivery is a single attempt. A frame the session cannot accept gets an ERROR
 // frame whose message header starts with a numbered error code, after which the connection
 // is closed.
+//
+// The MESSAGE frames for a SEND carry the headers its sender made up, those that mean nothing
+// in a SEND or MESSAGE frame.
 //
 // Every SEND gets a message-id: G-, the session id from CONNECTED, the time in UTC as
 // yyyyMMddHHmmssSSS, and the number of the SEND in its session. The MESSAGE frames, the

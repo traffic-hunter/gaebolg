@@ -40,7 +40,7 @@ type queue struct {
 	resumeBytes  int
 	pending      []Message
 	messages     int  // messages not yet given to every subscriber
-	pendingBytes int  // Body bytes of those messages
+	pendingBytes int  // size of those messages
 	full         bool // refusing messages until pendingBytes falls to resumeBytes
 	// Replaced on every change and never changed in place, so run can go through the
 	// slice it read after it lets go of mu.
@@ -67,12 +67,13 @@ func newQueue(r route, p Policy, idleTimeout time.Duration, counts *counters) *q
 // push adds m to the queue, or returns ErrMessageTooLarge, ErrPaused or ErrQueueFull, or
 // errQueueGone when the queue is closed.
 func (q *queue) push(m Message) error {
+	size := m.size()
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
 		return errQueueGone
 	}
-	if q.maxBytes > 0 && len(m.Body) > q.maxBytes {
+	if q.maxBytes > 0 && size > q.maxBytes {
 		q.mu.Unlock()
 		return ErrMessageTooLarge
 	}
@@ -80,7 +81,7 @@ func (q *queue) push(m Message) error {
 		q.mu.Unlock()
 		return ErrPaused
 	}
-	if q.maxBytes > 0 && (q.full || q.pendingBytes+len(m.Body) > q.maxBytes) {
+	if q.maxBytes > 0 && (q.full || q.pendingBytes+size > q.maxBytes) {
 		// A queue that already holds no more than resumeBytes refuses only m and does not
 		// turn full.
 		q.full = q.pendingBytes > q.resumeBytes
@@ -89,7 +90,7 @@ func (q *queue) push(m Message) error {
 	}
 	q.pending = append(q.pending, m)
 	q.messages++
-	q.pendingBytes += len(m.Body)
+	q.pendingBytes += size
 	q.mu.Unlock()
 	q.counts.queued.Add(1)
 
@@ -134,11 +135,11 @@ func (q *queue) setPolicy(p Policy) {
 }
 
 // purge drops the messages run has not taken up yet and returns how many it dropped and
-// their Body bytes.
+// their size in bytes.
 func (q *queue) purge() (messages, bytes int) {
 	q.mu.Lock()
 	for _, m := range q.pending {
-		bytes += len(m.Body)
+		bytes += m.size()
 	}
 	messages = len(q.pending)
 	q.pending = nil
@@ -244,7 +245,7 @@ func (q *queue) run(idle func(*queue)) {
 					q.counts.skipped.Add(1)
 				}
 			}
-			q.release(len(m.Body))
+			q.release(m.size())
 		}
 		if timer != nil {
 			timer.Reset(q.idleTimeout)

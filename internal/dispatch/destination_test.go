@@ -27,6 +27,7 @@ func TestCheckDestinationAccepts(t *testing.T) {
 		"/a",
 		"/a/b/c/d",
 		"/Orders_2026-12",
+		"/topic/price.stock.AAPL", // a dot is a character like any other
 		"/orders/*",
 		"/orders/**",
 		"/*",
@@ -59,7 +60,7 @@ func TestCheckDestinationRejects(t *testing.T) {
 		"/orders/***",      // two stars at most
 		"/orders/*/",       // trailing slash
 		"/or ders",         // space
-		"/orders.created",  // dot
+		"/orders.*",        // a wildcard is a segment of its own, and a dot starts none
 		"/orders\n",        // a line feed at the end must not slip past the end anchor
 		" /orders",         // leading space
 		"/주문",              // ASCII letters only

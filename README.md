@@ -46,21 +46,30 @@ clustering, or guaranteed recovery across server restarts is required.
   guarantees.
 - Delivery uses an at-most-once attempt model. A SEND receipt confirms queue
   admission, not subscriber processing.
+- A message to a subscription with `ack:client` or `ack:client-individual`
+  carries an `ack` header, whose value an ACK or NACK sends back as its `id`.
+  The server answers both but redelivers nothing.
 - Every SEND gets a `message-id` such as `G-K7Q2M4X9PAB3C-20261220061530123-42`:
   the `session` header of the sender's CONNECTED frame, the time in UTC as
   `yyyyMMddHHmmssSSS`, and the number of the SEND in its session. The MESSAGE
   frames, the SEND receipt, and an ERROR frame that refuses the SEND carry it,
   and the server logs each session under the same session id, so a message can
   be traced from the client to the server's log.
+- A frame has at most 100 headers. The MESSAGE frames for a SEND carry the
+  headers its sender made up, such as `x-trace`, next to the ones the server
+  sets. Headers with a meaning of their own in SEND or MESSAGE, such as
+  `receipt`, `ack`, and `message-id`, are not passed on, and neither are `login`
+  and `passcode`.
 
 ## Destinations
 
 A destination is one to eight segments, each a `/` followed by letters,
-digits, `_`, or `-`, such as `/orders/created`, and at most 256 bytes in all.
-The limits keep the cost of routing one message small. The `group` header of
-SUBSCRIBE and SEND puts it in a group named with up to 64 of the same
-characters; without the header it is in the group `default`. A message never
-leaves its group.
+digits, `_`, `-`, or `.`, such as `/orders/created` or `/topic/price.stock`,
+and at most 256 bytes in all. Only `/` separates segments: a dot is a character
+like any other. The limits keep the cost of routing one message small. The
+`group` header of SUBSCRIBE and SEND puts it in a group named with up to 64
+letters, digits, `_`, or `-`; without the header it is in the group `default`.
+A message never leaves its group.
 
 A segment of `*` or `**` makes the destination a pattern. `*` matches exactly
 one segment, and `**` matches zero or more. Either may stand anywhere and more

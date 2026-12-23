@@ -141,6 +141,40 @@ func TestSendInGroup(t *testing.T) {
 	checkHeader(t, f, HeaderGroup, "teamA")
 }
 
+func TestSendPassesItsOwnHeadersOn(t *testing.T) {
+	addr, _ := startGateway(t, Options{}, dispatch.Options{})
+	c := dial(t, addr)
+	c.connect()
+	c.subscribe("id:sub-1", "destination:/orders/*")
+
+	c.write("SEND\ndestination:/orders/a\nx-trace:abc\npriority:\nx\\cname:a\\nb\nversion:7\nx-trace:again\n\nhello\x00")
+
+	f := c.readMessage()
+	checkHeader(t, f, "x-trace", "abc")
+	checkHeader(t, f, "priority", "")
+	checkHeader(t, f, "x:name", "a\nb")
+	checkHeader(t, f, "version", "7") // means something in CONNECTED only
+}
+
+// The headers with a meaning in SEND or MESSAGE stay between the server and one client, so a
+// sender can neither forge what the server says nor show its subscribers a password.
+func TestSendKeepsStandardHeadersBack(t *testing.T) {
+	addr, _ := startGateway(t, Options{}, dispatch.Options{})
+	c := dial(t, addr)
+	session := connectAs(c)
+	c.subscribe("id:sub-1", "destination:/orders")
+
+	c.write("SEND\ndestination:/orders\nmessage-id:forged\nsubscription:forged\nack:forged\n" +
+		"login:me\npasscode:secret\ngroup:default\ncontent-length:5\n\nhello\x00")
+
+	f := c.readMessage()
+	checkMessageID(t, f, session, 1)
+	checkHeader(t, f, HeaderSubscription, "sub-1")
+	for _, name := range []HeaderName{HeaderAck, HeaderLogin, HeaderPasscode, HeaderGroup} {
+		checkNoHeader(t, f, name)
+	}
+}
+
 func TestMessagesOfASessionAreNumbered(t *testing.T) {
 	addr, _ := startGateway(t, Options{}, dispatch.Options{})
 	sub := dial(t, addr)

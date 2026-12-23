@@ -99,6 +99,43 @@ func TestSubscribeGetsMessages(t *testing.T) {
 	}
 }
 
+// STOMP 1.2 has a message carry an ack header only when its subscription asks for ACKs. The
+// client sends its value back as the id of the ACK.
+func TestMessageCarriesWhatToAcknowledge(t *testing.T) {
+	addr, g := startGateway(t, Options{}, dispatch.Options{})
+	for _, tc := range []struct {
+		mode string // the ack header of SUBSCRIBE, or none
+		want bool
+	}{
+		{"client", true},
+		{"client-individual", true},
+		{"auto", false},
+		{"", false},
+	} {
+		t.Run("ack mode "+tc.mode, func(t *testing.T) {
+			c := dial(t, addr)
+			c.connect()
+			headers := []string{"id:sub-1", "destination:/orders"}
+			if tc.mode != "" {
+				headers = append(headers, "ack:"+tc.mode)
+			}
+			c.subscribe(headers...)
+
+			dispatchTo(t, g, dispatch.Message{ID: "m-1", Destination: "/orders"})
+			f := c.readMessage()
+			if !tc.want {
+				checkNoHeader(t, f, HeaderAck)
+				return
+			}
+			checkHeader(t, f, HeaderAck, "m-1")
+
+			id, _ := f.Header(HeaderAck)
+			c.write("ACK\nid:" + id + "\nreceipt:r-1\n\n\x00")
+			c.expectReceipt("r-1")
+		})
+	}
+}
+
 func TestMessageWithoutTypeOrBody(t *testing.T) {
 	addr, g := startGateway(t, Options{}, dispatch.Options{})
 	c := dial(t, addr)

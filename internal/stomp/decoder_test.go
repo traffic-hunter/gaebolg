@@ -17,6 +17,7 @@ package stomp
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 	"strings"
@@ -512,45 +513,69 @@ func TestDecoderKeepsEveryKnownHeader(t *testing.T) {
 	}
 }
 
-// STOMP 1.2 lets a frame carry any header. The decoder keeps only the ones the server uses.
-func TestDecoderDropsUnknownHeaders(t *testing.T) {
+// STOMP 1.2 lets a frame carry any header.
+func TestDecoderKeepsHeadersItDoesNotKnow(t *testing.T) {
 	runDecodeCases(t, []decodeCase{
 		{
-			name: "unknown headers",
-			in:   "SEND\ndestination:/topic/price\npersistent:true\nx-trace:abc\n\nhello\x00",
+			name: "among known ones",
+			in:   "SEND\npersistent:true\ndestination:/topic/price\nx-trace:a\\cb\n\nhello\x00",
 			want: Frame{
 				Command: Send,
-				Headers: []Header{{"destination", "/topic/price"}},
+				Headers: []Header{{"persistent", "true"}, {"destination", "/topic/price"}, {"x-trace", "a:b"}},
 				Body:    []byte("hello"),
 			},
 		},
 		{
 			name: "a name in another case is another name",
-			in:   "SEND\nDestination:/queue/a\nreceipt:r-1\n\n\x00",
+			in:   "SEND\nDestination:/queue/a\ndestination:/queue/b\n\n\x00",
+			want: Frame{
+				Command: Send,
+				Headers: []Header{{"Destination", "/queue/a"}, {"destination", "/queue/b"}},
+			},
+		},
+		{
+			name: "an escaped name",
+			in:   "SEND\nx\\ctrace:1\n\n\x00",
+			want: Frame{
+				Command: Send,
+				Headers: []Header{{"x:trace", "1"}},
+			},
+		},
+		{
+			name: "a header without a name is dropped",
+			in:   "SEND\n:1\nreceipt:r-1\n\n\x00",
 			want: Frame{
 				Command: Send,
 				Headers: []Header{{"receipt", "r-1"}},
 			},
 		},
-		{
-			name: "nothing but unknown headers",
-			in:   "SEND\nx-a:1\nx-b:2\n\nhello\x00",
-			want: Frame{
-				Command: Send,
-				Body:    []byte("hello"),
-			},
-		},
 	})
 }
 
-// A header is checked before it is dropped, so a frame cannot hide a broken line in a header
-// nobody reads.
-func TestDecoderChecksTheHeadersItDrops(t *testing.T) {
+func TestDecoderLimitsTheHeaders(t *testing.T) {
+	frame := func(n int) string {
+		var b strings.Builder
+		b.WriteString("SEND\n")
+		for i := range n {
+			fmt.Fprintf(&b, "x-%d:%d\n", i, i)
+		}
+		b.WriteString("x-0:again\n\n\x00") // a repeated header does not count
+		return b.String()
+	}
+
+	f, err := NewDecoder(strings.NewReader(frame(MaxHeaders))).ReadFrame()
+	if err != nil || len(f.Headers) != MaxHeaders {
+		t.Errorf("a frame of %d headers: got %d headers and error %v", MaxHeaders, len(f.Headers), err)
+	}
+	checkReadFrameFails(t, frame(MaxHeaders+1), ErrTooManyHeaders)
+}
+
+func TestDecoderChecksEveryHeader(t *testing.T) {
 	for _, tc := range []struct {
 		name string
 		in   string
 	}{
-		{"an illegal escape in the value of a dropped header", "SEND\nx-trace:a\\tb\n\n\x00"},
+		{"an illegal escape in the value of an unknown header", "SEND\nx-trace:a\\tb\n\n\x00"},
 		{"an illegal escape in a header name", "SEND\nx\\ttrace:abc\n\n\x00"},
 		{"an illegal escape in the value of a repeated header", "SEND\nreceipt:r-1\nreceipt:a\\tb\n\n\x00"},
 	} {

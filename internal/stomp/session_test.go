@@ -17,6 +17,7 @@ package stomp
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net"
@@ -346,6 +347,18 @@ func TestFrameOverTheLimitIsRejected(t *testing.T) {
 	c.connect()
 	c.write("SEND\ndestination:/queue/a\n\n" + strings.Repeat("x", 256) + "\x00")
 	c.expectError("2100 Frame too large", "A frame can be at most 256 bytes.")
+}
+
+func TestTooManyHeadersAreRejected(t *testing.T) {
+	c := dial(t, startServer(t, Options{}))
+	c.connect()
+
+	c.write("SEND\ndestination:/orders\n")
+	for i := range MaxHeaders {
+		c.write(fmt.Sprintf("x-%d:1\n", i))
+	}
+	c.write("\n\x00")
+	c.expectError("2100 Frame too large", "A frame can have at most 100 headers.")
 }
 
 func TestDefaultFrameLimitIsOneMebibyte(t *testing.T) {

@@ -89,7 +89,7 @@ func (g *Gateway) ResetPolicy(group, destination string) (old, now Policy, err e
 }
 
 // Purge drops the messages the queue of destination in group holds and has not yet
-// taken up for delivery, and returns how many it dropped and their Body bytes. Those it
+// taken up for delivery, and returns how many it dropped and their size in bytes. Those it
 // has taken up are still delivered. It returns ErrNoQueue for a destination without
 // subscribers.
 func (g *Gateway) Purge(group, destination string) (messages, bytes int, err error) {
