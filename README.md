@@ -46,6 +46,9 @@ clustering, or guaranteed recovery across server restarts is required.
   guarantees.
 - Delivery uses an at-most-once attempt model. A SEND receipt confirms queue
   admission, not subscriber processing.
+- A message to a subscription with `ack:client` or `ack:client-individual`
+  carries an `ack` header, whose value an ACK or NACK sends back as its `id`.
+  The server answers both but redelivers nothing.
 - Every SEND gets a `message-id` such as `G-K7Q2M4X9PAB3C-20261220061530123-42`:
   the `session` header of the sender's CONNECTED frame, the time in UTC as
   `yyyyMMddHHmmssSSS`, and the number of the SEND in its session. The MESSAGE
