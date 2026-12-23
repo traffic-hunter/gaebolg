@@ -35,3 +35,6 @@ go.work.sum
 
 /gaebolg
 /cli/gaebolg-cli
+
+# What scripts/build-release.sh builds
+/dist/

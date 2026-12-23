@@ -67,7 +67,7 @@ Good examples:
 
 ## Checks
 
-CI runs three jobs on every pull request, defined in
+CI runs four jobs on every pull request, defined in
 [`.github/workflows/ci.yml`](.github/workflows/ci.yml). Run the same commands
 before opening a pull request.
 
@@ -110,6 +110,11 @@ Without a local installation, run it through the Go toolchain:
 go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...
 (cd cli && go run github.com/golangci/golangci-lint/v2/cmd/golangci-lint@v2.16.0 run ./...)
 ```
+
+The `Build the release files and images` job builds what a release publishes and
+starts the images. It needs Docker, and matters when you change `scripts/`, a
+`Dockerfile`, or the dependencies. [`RELEASING.md`](RELEASING.md) has its
+commands and describes how maintainers make a release.
 
 `internal/stomp` has fuzz tests for the frame decoder and the header escapes.
 `go test` runs them on their seed inputs only. After changing the decoder, run
