@@ -63,7 +63,9 @@ func (c *Conn) control(op opcode, payload []byte) {
 	case opClose:
 		// Echoing the payload sends back the status code the client gave. When the server
 		// sent its close frame first, this is the answer to it, and nothing is echoed.
-		c.closeWith(payload)
+		// The client sends nothing after its close frame, so there is no more to wait for.
+		c.write(true, opClose, [][]byte{payload})
+		c.c.EndAfterFlush()
 	}
 }
 

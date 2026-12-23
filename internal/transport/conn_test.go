@@ -173,6 +173,7 @@ func TestCloseAfterFlushDeliversWhatTrySendAccepted(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	conn.Close() // the server waits for it
 	if accepted := <-h.accepted; len(got) != accepted {
 		t.Fatalf("read %d bytes, but TrySend accepted %d", len(got), accepted)
 	}

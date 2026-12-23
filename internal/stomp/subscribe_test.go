@@ -260,6 +260,32 @@ func TestSubscribeAfterGatewayClosed(t *testing.T) {
 
 // A session that ends takes its subscriptions with it, so the Gateway stops the queue
 // goroutine of every destination it alone subscribed to.
+func TestErrorEndsSubscriptionsBeforeTheClientCloses(t *testing.T) {
+	addr, g := startGateway(t, Options{}, dispatch.Options{})
+	c := dial(t, addr)
+	c.connect()
+	c.subscribe("id:a", "destination:/orders")
+
+	c.write("HELLO\n\n\x00")
+	c.readError("2101 Invalid frame", "The frame could not be parsed.")
+
+	// The client has not closed its side, so the connection is still open.
+	deadline := time.Now().Add(time.Second)
+	for {
+		queues, err := g.Queues("")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(queues) == 0 {
+			return
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("the session still holds %+v after its ERROR frame", queues)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+}
+
 func TestSessionEndCancelsItsSubscriptions(t *testing.T) {
 	addr, _ := startGateway(t, Options{}, dispatch.Options{})
 	base := settledGoroutines()

@@ -126,8 +126,8 @@ func (s *session) unsubscribe(f Frame) {
 	s.receipt(f)
 }
 
-// unsubscribeAll cancels every subscription of the session. Serve calls it as the session
-// ends.
+// unsubscribeAll cancels every subscription of the session. The session calls it as it
+// ends, however it ends, so it may run twice.
 func (s *session) unsubscribeAll() {
 	for _, sub := range s.subs {
 		sub.sub.Cancel()
