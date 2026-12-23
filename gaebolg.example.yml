@@ -2,7 +2,8 @@
 #
 # Every key is optional. A key that is not here keeps the default shown, and a
 # key Gaebolg does not know is an error. -addr and -websocket-path, when given,
-# win over this file.
+# win over this file, and so do GAEBOLG_AUTH_LOGIN, GAEBOLG_AUTH_PASSCODE and
+# GAEBOLG_MONITOR_TOKEN when they are set in the environment.
 
 # The TCP address to listen on.
 addr: ":61613"
@@ -17,6 +18,14 @@ addr: ":61613"
 #tls:
 #  cert-file: /etc/gaebolg/tls.crt
 #  key-file: /etc/gaebolg/tls.key
+
+# Let in only clients that CONNECT with this login and passcode. Both are
+# needed. Leave the block out, and the variables GAEBOLG_AUTH_LOGIN and
+# GAEBOLG_AUTH_PASSCODE unset, to let every client connect. STOMP sends the
+# passcode as plain text, so use it with TLS.
+#auth:
+#  login: app
+#  passcode: change-me
 
 stomp:
   # The largest frame a client may send, in bytes.

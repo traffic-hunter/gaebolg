@@ -12,13 +12,14 @@ release promises, and priorities may change as the work goes on.
   destination with subscribers, fanout delivery, an optional byte limit for
   each queue, and `*` and `**` patterns for SUBSCRIBE and SEND). The root
   `gaebolg` package puts them together, so the server delivers messages over
-  TCP, TLS, and WebSocket. The `gaebolg` command reads
-  its settings from a YAML file. A monitor serves the server's state as JSON
-  over HTTP and, with a token, changes the log level and the limits for new
-  connections and queues while the server runs. With the token it also
-  pauses, resumes, purges, and limits the queue of one destination. The
-  `gaebolg-cli` command-line tool shows the state as a dashboard in a terminal
-  and makes those changes.
+  TCP, TLS, and WebSocket, to every client or only to those with the right
+  login and passcode. The `gaebolg` command reads its settings from a YAML
+  file, and the secrets among them from the environment too. A monitor serves
+  the server's state as JSON over HTTP and, with a token, changes the log level
+  and the limits for new connections and queues while the server runs. With the
+  token it also pauses, resumes, purges, and limits the queue of one
+  destination. The `gaebolg-cli` command-line tool shows the state as a
+  dashboard in a terminal and makes those changes.
 - Not done: everything below.
 
 ## Client compatibility
