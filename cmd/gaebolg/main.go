@@ -23,6 +23,10 @@
 // speak STOMP over WebSocket and upgrade at that path. -banner=false leaves out the
 // banner printed at start.
 //
+// GAEBOLG_AUTH_LOGIN and GAEBOLG_AUTH_PASSCODE, when set, are the login and passcode a
+// client must CONNECT with, and GAEBOLG_MONITOR_TOKEN is the token of the monitor. They win
+// over the file.
+//
 // It serves until it gets an interrupt or a termination signal, then closes the
 // connections and exits.
 package main
@@ -79,7 +83,7 @@ func main() {
 	}()
 
 	slog.Info("listening", "addr", cfg.Addr, "websocket-path", cfg.WebSocketPath, "tls", cfg.TLSConfig != nil,
-		"monitor", cfg.MonitorAddr)
+		"auth", cfg.Authenticate != nil, "monitor", cfg.MonitorAddr)
 	if err := srv.ListenAndServe(); !errors.Is(err, gaebolg.ErrServerClosed) {
 		slog.Error("stopped serving", "err", err)
 		os.Exit(1)

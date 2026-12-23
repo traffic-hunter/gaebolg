@@ -24,6 +24,9 @@
 //	tls:                    # speak TLS with this certificate and key, both PEM files
 //	  cert-file: /etc/gaebolg/tls.crt
 //	  key-file: /etc/gaebolg/tls.key
+//	auth:                   # let in only clients that CONNECT with this login and passcode
+//	  login: app
+//	  passcode: s3cret
 //	stomp:
 //	  max-frame-size: 1048576
 //	  connect-timeout: 10s  # durations take a unit, or "off"
@@ -41,6 +44,10 @@
 //	  token: s3cret         # bearer token every request must carry; with it, the
 //	                        # monitor also changes settings and queues while the
 //	                        # server runs
+//
+// GAEBOLG_AUTH_LOGIN, GAEBOLG_AUTH_PASSCODE and GAEBOLG_MONITOR_TOKEN, when set in the
+// environment, win over auth.login, auth.passcode and monitor.token, so the secrets can stay
+// out of the file. The first two work without an auth block; the token needs a monitor block.
 //
 // A key the package does not know is an error, so a misspelt key does not go unnoticed.
 package config
