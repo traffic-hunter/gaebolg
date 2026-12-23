@@ -23,18 +23,38 @@ in-process event bus or a durable broker replacement.
 
 ## Why Gaebolg?
 
-- **One binary.** No JVM to install or tune. Build it, copy it, run it.
-- **Many connections.** Each connection is served by goroutines on Go's
-  network poller instead of a hand-written event loop, which keeps the
-  per-connection cost low as the connection count grows.
-- **Any STOMP client.** Gaebolg uses standard STOMP 1.2 headers and semantics,
-  so existing STOMP clients, Java and Spring Boot ones included, connect without
-  changes.
-- **Go client.** A native Go client is planned.
+Some messages matter only now: a notification, a price, a chat line, a sensor
+reading. A durable broker stores and replicates them so they can be read again
+later, which costs storage and operation that these messages do not need.
+Gaebolg hands each message to whoever is subscribed at that moment and keeps no
+copy.
 
-Choose Gaebolg when lightweight, in-memory STOMP dispatch is the goal. Choose a
-durable broker such as Kafka or RabbitMQ when persistence, replicated logs,
-clustering, or guaranteed recovery across server restarts is required.
+- **Little to run.** One binary with no database, cluster, or other service
+  beside it. It starts with no settings at all.
+- **A standard protocol.** Clients speak STOMP 1.2 over TCP or WebSocket, so
+  they use a STOMP library they already have instead of one made for Gaebolg.
+- **Destinations need no setup.** Subscribe to `/orders/created`, or to every
+  order with `/orders/**`. Nothing has to be created first.
+- **A slow client does not hold up the others.** A client that cannot keep up
+  misses messages, while the others still get theirs.
+- **You can see and change it while it runs.** `gaebolg-cli` shows connections,
+  queues, and message rates in a terminal, and pauses, limits, or purges a
+  destination without a restart.
+
+Do not choose Gaebolg when a message has to survive a restart, be replayed, or
+reach a client that was offline when it was sent. A durable broker such as
+Kafka or RabbitMQ is made for that.
+
+## Delivery Guarantees
+
+Gaebolg supports only at-most-once delivery today. At-least-once and
+exactly-once delivery are planned; see the [roadmap](ROADMAP.md).
+
+| Guarantee     | A subscriber gets each message                     | Status    |
+| ------------- | -------------------------------------------------- | --------- |
+| At most once  | once, or not at all if it disconnects or is slow   | Supported |
+| At least once | once or more, since one without an ACK comes again | Planned   |
+| Exactly once  | once                                               | Planned   |
 
 ## Project Scope
 
