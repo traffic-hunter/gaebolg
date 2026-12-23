@@ -28,6 +28,7 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -127,7 +128,7 @@ monitor:
 		MonitorAddr:        "0.0.0.0:7000",
 		MonitorToken:       "s3cret",
 	}
-	if got := withoutLoggerAndTLS(cfg); got != want {
+	if got := withoutLoggerAndTLS(cfg); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 	if cfg.TLSConfig == nil || len(cfg.TLSConfig.Certificates) != 1 {
@@ -148,7 +149,7 @@ func TestParseEmpty(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", in, err)
 		}
-		if got := withoutLoggerAndTLS(cfg); got != (gaebolg.Config{}) {
+		if got := withoutLoggerAndTLS(cfg); !reflect.DeepEqual(got, gaebolg.Config{}) {
 			t.Errorf("%q: got %+v, want the zero Config", in, got)
 		}
 		if cfg.TLSConfig != nil {
@@ -329,7 +330,7 @@ func TestExampleFile(t *testing.T) {
 		MaxSubscriptions: 1000,
 		IdleQueueTimeout: 60 * time.Second,
 	}
-	if got := withoutLoggerAndTLS(cfg); got != want {
+	if got := withoutLoggerAndTLS(cfg); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 }

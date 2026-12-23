@@ -152,6 +152,8 @@ func (s *session) connect(f Frame) {
 	login, _ := f.Header(HeaderLogin)
 	passcode, _ := f.Header(HeaderPasscode)
 	if s.opts.Authenticate != nil && !s.opts.Authenticate(login, passcode) {
+		// Anyone can send a login, so a long one is cut short in the log.
+		s.log = s.log.With("login", fmt.Sprintf("%.64s", login))
 		s.reject(f, codeAuthenticationFailed, "The login or passcode is wrong.")
 		return
 	}

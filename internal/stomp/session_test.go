@@ -501,6 +501,31 @@ func TestAuthenticate(t *testing.T) {
 	}
 }
 
+func TestFailedLoginIsLogged(t *testing.T) {
+	var logged lockedBuilder
+	addr := startServer(t, Options{
+		Authenticate: func(_, _ string) bool { return false },
+		Logger:       slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug})),
+	})
+
+	for _, login := range []string{"yun", strings.Repeat("x", 1000)} {
+		c := dial(t, addr)
+		c.write("CONNECT\naccept-version:1.2\nlogin:" + login + "\npasscode:guess\n\n\x00")
+		c.expectError("2004 Authentication failed", "The login or passcode is wrong.")
+	}
+
+	got := logged.String()
+	if !strings.Contains(got, "login=yun ") {
+		t.Errorf("the log does not name the login:\n%s", got)
+	}
+	if !strings.Contains(got, "login="+strings.Repeat("x", 64)+" ") {
+		t.Errorf("a long login is not cut to 64 characters:\n%s", got)
+	}
+	if strings.Contains(got, "guess") {
+		t.Errorf("the log has the passcode:\n%s", got)
+	}
+}
+
 func TestConnectTimeout(t *testing.T) {
 	const timeout = 100 * time.Millisecond
 	addr := startServer(t, Options{ConnectTimeout: timeout})

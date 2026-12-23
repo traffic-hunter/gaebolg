@@ -70,6 +70,12 @@ type Config struct {
 	// it. The default, "", is plain TCP.
 	WebSocketPath string
 
+	// Authenticate reports whether a client may connect with the login and passcode of its
+	// CONNECT frame; a header the client left out is "". Sessions call it at the same time
+	// from their own goroutines. A client it refuses gets an ERROR frame and the connection
+	// is closed. The default, nil, lets every client connect.
+	Authenticate func(login, passcode string) bool
+
 	// Logger is where the server logs. The default is slog.Default().
 	Logger *slog.Logger
 
@@ -188,6 +194,7 @@ func New(cfg Config) (*Server, error) {
 		ConnectTimeout:   cfg.ConnectTimeout,
 		HeartbeatSend:    cfg.HeartbeatSend,
 		HeartbeatReceive: cfg.HeartbeatReceive,
+		Authenticate:     cfg.Authenticate,
 		Logger:           cfg.Logger,
 		Gateway:          g,
 		MaxSubscriptions: cfg.MaxSubscriptions,
