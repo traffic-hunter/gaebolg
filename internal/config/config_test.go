@@ -28,12 +28,22 @@ import (
 	"math/big"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/traffic-hunter/gaebolg"
 )
+
+// TestMain clears the variables Parse reads, so the shell that runs the tests does not
+// change what they see.
+func TestMain(m *testing.M) {
+	for _, name := range []string{loginEnv, passcodeEnv, monitorTokenEnv} {
+		os.Unsetenv(name)
+	}
+	os.Exit(m.Run())
+}
 
 // writeKeyPair writes a self-signed certificate and its key as PEM files in dir.
 func writeKeyPair(t *testing.T, dir string) (certFile, keyFile string) {
@@ -91,6 +101,9 @@ websocket:
 tls:
   cert-file: ` + certFile + `
   key-file: ` + keyFile + `
+auth:
+  login: yun
+  passcode: secret
 stomp:
   max-frame-size: 2048
   connect-timeout: 3s
@@ -127,7 +140,11 @@ monitor:
 		MonitorAddr:        "0.0.0.0:7000",
 		MonitorToken:       "s3cret",
 	}
-	if got := withoutLoggerAndTLS(cfg); got != want {
+	if cfg.Authenticate == nil || !cfg.Authenticate("yun", "secret") {
+		t.Error("the login and passcode of the file are refused")
+	}
+	cfg.Authenticate = nil // DeepEqual cannot compare functions
+	if got := withoutLoggerAndTLS(cfg); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 	if cfg.TLSConfig == nil || len(cfg.TLSConfig.Certificates) != 1 {
@@ -148,7 +165,7 @@ func TestParseEmpty(t *testing.T) {
 		if err != nil {
 			t.Fatalf("%q: %v", in, err)
 		}
-		if got := withoutLoggerAndTLS(cfg); got != (gaebolg.Config{}) {
+		if got := withoutLoggerAndTLS(cfg); !reflect.DeepEqual(got, gaebolg.Config{}) {
 			t.Errorf("%q: got %+v, want the zero Config", in, got)
 		}
 		if cfg.TLSConfig != nil {
@@ -188,6 +205,120 @@ func TestParseMonitorWithoutAddr(t *testing.T) {
 			t.Errorf("%q: MonitorAddr %q, want 127.0.0.1:7777", in, cfg.MonitorAddr)
 		}
 	}
+}
+
+func TestParseAuth(t *testing.T) {
+	const file = "auth:\n  login: yun\n  passcode: secret\n"
+	tests := []struct {
+		name            string
+		in              string
+		env             map[string]string
+		login, passcode string
+	}{
+		{"the file alone", file, nil, "yun", "secret"},
+		{"a passcode of digits", "auth:\n  login: yun\n  passcode: 0123\n", nil, "yun", "0123"},
+		{"the environment alone", "", map[string]string{loginEnv: "app", passcodeEnv: "k3y"}, "app", "k3y"},
+		{"the environment over the file", file, map[string]string{loginEnv: "app", passcodeEnv: "k3y"}, "app", "k3y"},
+		{"one from each", "auth:\n  login: yun\n", map[string]string{passcodeEnv: "k3y"}, "yun", "k3y"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for name, value := range tt.env {
+				t.Setenv(name, value)
+			}
+			cfg, err := Parse([]byte(tt.in))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if cfg.Authenticate == nil {
+				t.Fatal("every client may connect")
+			}
+			if !cfg.Authenticate(tt.login, tt.passcode) {
+				t.Errorf("%q with %q is refused", tt.login, tt.passcode)
+			}
+			for _, c := range [][2]string{
+				{tt.login, "wrong"}, {"wrong", tt.passcode}, {tt.login, ""}, {"", tt.passcode}, {"", ""},
+				{tt.login, tt.passcode + "x"}, {tt.passcode, tt.login},
+			} {
+				if cfg.Authenticate(c[0], c[1]) {
+					t.Errorf("%q with %q may connect", c[0], c[1])
+				}
+			}
+		})
+	}
+}
+
+// A login that is only half there stops the server; it never leaves it open to everyone.
+func TestParseAuthErrors(t *testing.T) {
+	const file = "auth:\n  login: yun\n  passcode: secret\n"
+	tests := []struct {
+		name string
+		in   string
+		env  map[string]string
+		want string // a part of the error message
+	}{
+		{"an empty block", "auth:\n", nil, "auth needs both a login and a passcode"},
+		{"an empty mapping", "auth: {}\n", nil, "auth needs both a login and a passcode"},
+		{"no passcode", "auth:\n  login: yun\n", nil, "auth needs both a login and a passcode"},
+		{"no login", "auth:\n  passcode: secret\n", nil, "auth needs both a login and a passcode"},
+		{"a null passcode", "auth:\n  login: yun\n  passcode:\n", nil, "auth needs both a login and a passcode"},
+		{"an unknown key", "auth:\n  user: yun\n", nil, "line 2: field user not found"},
+		{"only the login variable", "", map[string]string{loginEnv: "app"}, "auth needs both a login and a passcode"},
+		{"only the passcode variable", "", map[string]string{passcodeEnv: "k3y"}, "auth needs both a login and a passcode"},
+		{"empty variables", "", map[string]string{loginEnv: "", passcodeEnv: ""}, loginEnv + " is set but empty"},
+		{"an empty variable over the file", file, map[string]string{passcodeEnv: ""}, passcodeEnv + " is set but empty"},
+		{"a line break", file, map[string]string{passcodeEnv: "k3y\n"}, passcodeEnv + " has a line break"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			for name, value := range tt.env {
+				t.Setenv(name, value)
+			}
+			_, err := Parse([]byte(tt.in))
+			if err == nil || !strings.Contains(err.Error(), tt.want) {
+				t.Fatalf("got error %v, want one that says %q", err, tt.want)
+			}
+			if msg := err.Error(); strings.Contains(msg, "secret") || strings.Contains(msg, "k3y") {
+				t.Errorf("error %q has the passcode", msg)
+			}
+		})
+	}
+}
+
+func TestParseMonitorTokenFromTheEnvironment(t *testing.T) {
+	const file = "monitor:\n  token: s3cret\n"
+
+	t.Run("over the file", func(t *testing.T) {
+		t.Setenv(monitorTokenEnv, "from-env")
+		for _, in := range []string{file, "monitor:\n"} {
+			cfg, err := Parse([]byte(in))
+			if err != nil {
+				t.Fatalf("%q: %v", in, err)
+			}
+			if cfg.MonitorToken != "from-env" {
+				t.Errorf("%q: MonitorToken %q, want from-env", in, cfg.MonitorToken)
+			}
+		}
+	})
+	t.Run("empty", func(t *testing.T) {
+		t.Setenv(monitorTokenEnv, "")
+		if _, err := Parse([]byte(file)); err == nil || !strings.Contains(err.Error(), monitorTokenEnv+" is set but empty") {
+			t.Errorf("got error %v, want one that says the variable is empty", err)
+		}
+	})
+	// gaebolg-cli reads the same variable, so a shell may have it for that.
+	t.Run("without a monitor", func(t *testing.T) {
+		for _, value := range []string{"from-env", ""} {
+			t.Setenv(monitorTokenEnv, value)
+			cfg, err := Parse(nil)
+			if err != nil {
+				t.Fatalf("%q: %v", value, err)
+			}
+			if cfg.MonitorAddr != "" || cfg.MonitorToken != "" {
+				t.Errorf("%q: monitor %q with token %q, want neither", value, cfg.MonitorAddr, cfg.MonitorToken)
+			}
+		}
+	})
 }
 
 func TestParseOff(t *testing.T) {
@@ -329,7 +460,7 @@ func TestExampleFile(t *testing.T) {
 		MaxSubscriptions: 1000,
 		IdleQueueTimeout: 60 * time.Second,
 	}
-	if got := withoutLoggerAndTLS(cfg); got != want {
+	if got := withoutLoggerAndTLS(cfg); !reflect.DeepEqual(got, want) {
 		t.Errorf("got  %+v\nwant %+v", got, want)
 	}
 }

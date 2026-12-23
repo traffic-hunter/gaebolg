@@ -166,6 +166,47 @@ func TestConfigReachesTheSession(t *testing.T) {
 	})
 }
 
+func TestAuthenticate(t *testing.T) {
+	const (
+		right = "CONNECT\naccept-version:1.2\nlogin:yun\npasscode:secret\n\n\x00"
+		wrong = "CONNECT\naccept-version:1.2\nlogin:yun\npasscode:guess\n\n\x00"
+	)
+	check := func(login, passcode string) bool { return login == "yun" && passcode == "secret" }
+
+	t.Run("tcp", func(t *testing.T) {
+		_, addr, _ := start(t, Config{Authenticate: check})
+		answer := func(frame string) stomp.Frame {
+			conn := dial(t, addr)
+			conn.SetDeadline(time.Now().Add(5 * time.Second))
+			io.WriteString(conn, frame)
+			f, err := stomp.NewDecoder(conn).ReadFrame()
+			if err != nil {
+				t.Fatalf("ReadFrame: %v", err)
+			}
+			return f
+		}
+		if f := answer(right); f.Command != stomp.Connected {
+			t.Errorf("the right passcode got %s %v, want CONNECTED", f.Command, f.Headers)
+		}
+		if v := header(t, answer(wrong), "message"); v != "2004 Authentication failed" {
+			t.Errorf("the wrong passcode got %q, want 2004 Authentication failed", v)
+		}
+	})
+
+	t.Run("websocket", func(t *testing.T) {
+		_, addr, _ := start(t, Config{Authenticate: check, WebSocketPath: "/stomp"})
+		c := dialWS(t, addr, "/stomp")
+		c.send(right)
+		c.expect(stomp.Connected)
+
+		c = dialWS(t, addr, "/stomp")
+		c.send(wrong)
+		if v := header(t, c.expect(stomp.Error), "message"); v != "2004 Authentication failed" {
+			t.Errorf("the wrong passcode got %q, want 2004 Authentication failed", v)
+		}
+	})
+}
+
 func TestServerSpeaksTLS(t *testing.T) {
 	serverConfig, clientConfig := newTLSConfigs(t)
 	_, addr, _ := start(t, Config{TLSConfig: serverConfig})

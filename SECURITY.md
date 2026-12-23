@@ -25,7 +25,16 @@ possible, and publish remediation guidance with the fix.
 
 Useful reports include vulnerabilities in the code that exists today: STOMP
 frame decoding, connection handling, TLS handling, the WebSocket upgrade
-and framing, and the monitor's HTTP endpoints and token check. The scope grows with the project, and will cover authentication
-boundaries and release artifacts when Gaebolg has them. Dependency vulnerabilities without a
-demonstrated effect on Gaebolg may be handled through routine dependency
-updates instead.
+and framing, the login check of CONNECT, and the monitor's HTTP endpoints and
+token check. The scope grows with the project, and will cover release artifacts
+when Gaebolg has them. Dependency vulnerabilities without a demonstrated effect
+on Gaebolg may be handled through routine dependency updates instead.
+
+Some behavior is by design rather than a vulnerability:
+
+- Without a login, every client that can reach the server may connect, and
+  without a token, everyone who can reach the monitor can read it.
+- One login gives access to every destination.
+- Failed logins are not slowed down or blocked. The server logs each one with
+  the address of the client and the login it sent, never the passcode.
+- Without TLS, the passcode crosses the network as plain text.

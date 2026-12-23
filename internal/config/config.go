@@ -16,6 +16,7 @@ package config
 
 import (
 	"bytes"
+	"crypto/subtle"
 	"crypto/tls"
 	"errors"
 	"fmt"
@@ -35,12 +36,21 @@ import (
 // machine only.
 const defaultMonitorAddr = "127.0.0.1:7777"
 
+// The environment variables that win over the keys of the file that hold secrets, so the
+// file itself can stay free of them.
+const (
+	loginEnv        = "GAEBOLG_AUTH_LOGIN"
+	passcodeEnv     = "GAEBOLG_AUTH_PASSCODE"
+	monitorTokenEnv = "GAEBOLG_MONITOR_TOKEN"
+)
+
 // file is the layout of a settings file. Fields that need more than YAML's own types are
 // kept as nodes, so an error can name the key and its line.
 type file struct {
 	Addr      string     `yaml:"addr"`
 	WebSocket *websocket `yaml:"websocket"`
 	TLS       *tlsFiles  `yaml:"tls"`
+	Auth      *auth      `yaml:"auth"`
 	Stomp     stomp      `yaml:"stomp"`
 	Dispatch  dispatch   `yaml:"dispatch"`
 	Log       logging    `yaml:"log"`
@@ -59,6 +69,11 @@ type websocket struct {
 type tlsFiles struct {
 	CertFile string `yaml:"cert-file"`
 	KeyFile  string `yaml:"key-file"`
+}
+
+type auth struct {
+	Login    string `yaml:"login"`
+	Passcode string `yaml:"passcode"`
 }
 
 type stomp struct {
@@ -93,8 +108,9 @@ func Load(path string) (gaebolg.Config, error) {
 	return cfg, nil
 }
 
-// Parse reads the settings in data. A key it does not know is an error, and a key that is
-// not there keeps the server's default. The logger it returns writes to standard error.
+// Parse reads the settings in data, and the login, passcode and monitor token that the
+// environment has. A key it does not know is an error, and a key that is not there keeps
+// the server's default. The logger it returns writes to standard error.
 // Values are checked only for their form here; gaebolg.New checks the rest.
 func Parse(data []byte) (gaebolg.Config, error) {
 	cfg, err := parse(data)
@@ -120,6 +136,7 @@ func parse(data []byte) (gaebolg.Config, error) {
 	var present struct {
 		WebSocket yaml.Node `yaml:"websocket"`
 		TLS       yaml.Node `yaml:"tls"`
+		Auth      yaml.Node `yaml:"auth"`
 		Monitor   yaml.Node `yaml:"monitor"`
 	}
 	if err := yaml.Unmarshal(data, &present); err != nil {
@@ -130,6 +147,9 @@ func parse(data []byte) (gaebolg.Config, error) {
 	}
 	if f.TLS == nil && present.TLS.Kind != 0 {
 		f.TLS = &tlsFiles{}
+	}
+	if f.Auth == nil && present.Auth.Kind != 0 {
+		f.Auth = &auth{}
 	}
 	if f.Monitor == nil && present.Monitor.Kind != 0 {
 		f.Monitor = &monitor{}
@@ -148,15 +168,21 @@ func parse(data []byte) (gaebolg.Config, error) {
 			cfg.WebSocketPath = "/"
 		}
 	}
+	var err error
 	if f.Monitor != nil {
 		cfg.MonitorAddr = f.Monitor.Addr
 		if cfg.MonitorAddr == "" {
 			cfg.MonitorAddr = defaultMonitorAddr
 		}
-		cfg.MonitorToken = f.Monitor.Token
+		// Without a monitor block the variable means nothing here: gaebolg-cli reads it too.
+		if cfg.MonitorToken, err = fromEnv(monitorTokenEnv, f.Monitor.Token); err != nil {
+			return gaebolg.Config{}, err
+		}
+	}
+	if cfg.Authenticate, err = authenticate(f.Auth); err != nil {
+		return gaebolg.Config{}, err
 	}
 
-	var err error
 	if cfg.ConnectTimeout, err = duration("connect-timeout", &f.Stomp.ConnectTimeout); err != nil {
 		return gaebolg.Config{}, err
 	}
@@ -211,6 +237,52 @@ func duration(key string, n *yaml.Node) (time.Duration, error) {
 		return 0, fmt.Errorf("line %d: %s is %v; use off to turn it off", n.Line, key, d)
 	}
 	return d, nil
+}
+
+// fromEnv returns the environment variable name if it is set, and otherwise value, which
+// comes from the file. A variable that is set but empty is an error: a secret that did not
+// arrive must not turn into a server without one.
+func fromEnv(name, value string) (string, error) {
+	v, ok := os.LookupEnv(name)
+	switch {
+	case !ok:
+		return value, nil
+	case v == "":
+		return "", fmt.Errorf("%s is set but empty", name)
+	case strings.ContainsAny(v, "\r\n"):
+		return "", fmt.Errorf("%s has a line break, which no client can send", name)
+	}
+	return v, nil
+}
+
+// authenticate returns the function that checks a login and passcode against those of a and
+// the environment, or nil when neither has any.
+func authenticate(a *auth) (func(login, passcode string) bool, error) {
+	var want auth
+	if a != nil {
+		want = *a
+	}
+	var err error
+	if want.Login, err = fromEnv(loginEnv, want.Login); err != nil {
+		return nil, err
+	}
+	if want.Passcode, err = fromEnv(passcodeEnv, want.Passcode); err != nil {
+		return nil, err
+	}
+	if a == nil && want == (auth{}) {
+		return nil, nil
+	}
+	if want.Login == "" || want.Passcode == "" {
+		return nil, fmt.Errorf("auth needs both a login and a passcode, from the file or from %s and %s",
+			loginEnv, passcodeEnv)
+	}
+	return func(login, passcode string) bool {
+		// Both are compared, in constant time, so the time a refusal takes does not tell
+		// which one was wrong.
+		l := subtle.ConstantTimeCompare([]byte(login), []byte(want.Login))
+		p := subtle.ConstantTimeCompare([]byte(passcode), []byte(want.Passcode))
+		return l&p == 1
+	}, nil
 }
 
 func loadTLS(t *tlsFiles) (*tls.Config, error) {
