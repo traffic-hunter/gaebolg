@@ -23,13 +23,26 @@ release promises, and priorities may change as the work goes on.
 
 ## Client compatibility
 
-- Java and Spring Boot STOMP clients connect to Gaebolg unchanged.
+- Existing STOMP 1.2 clients connect to Gaebolg unchanged.
 - Error codes, destination groups, receipts, and MESSAGE headers stay the same
   once clients rely on them.
 
 ## Operations
 
 - Measure the memory an idle connection costs at 100,000 connections on Linux.
+
+## Delivery guarantees
+
+Gaebolg delivers each message at most once today, and an ACK or NACK changes
+nothing. Two stronger guarantees are planned, in this order:
+
+- At-least-once delivery: a message that a subscriber does not acknowledge is
+  sent to it again.
+- Exactly-once delivery: a message that is sent again takes effect only once.
+
+Both need a design first. It has to settle how long the server keeps a message
+that is not acknowledged, whether one outlives a restart, and what exactly-once
+delivery asks of the client.
 
 ## After the server
 
@@ -38,8 +51,8 @@ release promises, and priorities may change as the work goes on.
 ## Toward a first release
 
 Before a first release, Gaebolg should serve STOMP over TCP, TLS, and
-WebSocket, pass tests that run Java and Spring Boot STOMP clients against it,
-and have a documented configuration and a repeatable release process.
+WebSocket, pass tests that run existing STOMP clients against it, and have a
+documented configuration and a repeatable release process.
 
 Durable storage, clustering, and replicated delivery are not commitments in
 this roadmap. Proposals for these areas should begin with a design discussion
