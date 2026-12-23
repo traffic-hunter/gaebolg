@@ -61,11 +61,12 @@ clustering, or guaranteed recovery across server restarts is required.
 ## Destinations
 
 A destination is one to eight segments, each a `/` followed by letters,
-digits, `_`, or `-`, such as `/orders/created`, and at most 256 bytes in all.
-The limits keep the cost of routing one message small. The `group` header of
-SUBSCRIBE and SEND puts it in a group named with up to 64 of the same
-characters; without the header it is in the group `default`. A message never
-leaves its group.
+digits, `_`, `-`, or `.`, such as `/orders/created` or `/topic/price.stock`,
+and at most 256 bytes in all. Only `/` separates segments: a dot is a character
+like any other. The limits keep the cost of routing one message small. The
+`group` header of SUBSCRIBE and SEND puts it in a group named with up to 64
+letters, digits, `_`, or `-`; without the header it is in the group `default`.
+A message never leaves its group.
 
 A segment of `*` or `**` makes the destination a pattern. `*` matches exactly
 one segment, and `**` matches zero or more. Either may stand anywhere and more
