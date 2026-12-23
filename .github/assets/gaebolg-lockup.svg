@@ -25,6 +25,6 @@
   <!-- Lettering drawn as strokes clipped to the cap height: no external font dependency. -->
   <defs><clipPath id="gaebolg-cap"><rect width="474" height="60"/></clipPath></defs>
   <g transform="translate(146 40)">
-    <path clip-path="url(#gaebolg-cap)" stroke="#1F2328" stroke-width="9" stroke-miterlimit="10" d="M48.03 11.97A25.5 25.5 0 1 0 55.50 30H33M77 68L104 4L131 68M90 42H118M192 4.5H152.5V55.5H192M152.5 30H186M238 30A12.75 12.75 0 0 0 238 4.5H214.5V55.5H241A12.75 12.75 0 0 0 241 30H214.5M280.5 30A25.5 25.5 0 1 0 331.5 30A25.5 25.5 0 1 0 280.5 30ZM358.5 0V55.5H396M462.03 11.97A25.5 25.5 0 1 0 469.50 30H447"/>
+    <path clip-path="url(#gaebolg-cap)" stroke="#757D88" stroke-width="9" stroke-miterlimit="10" d="M48.03 11.97A25.5 25.5 0 1 0 55.50 30H33M77 68L104 4L131 68M90 42H118M192 4.5H152.5V55.5H192M152.5 30H186M238 30A12.75 12.75 0 0 0 238 4.5H214.5V55.5H241A12.75 12.75 0 0 0 241 30H214.5M280.5 30A25.5 25.5 0 1 0 331.5 30A25.5 25.5 0 1 0 280.5 30ZM358.5 0V55.5H396M462.03 11.97A25.5 25.5 0 1 0 469.50 30H447"/>
   </g>
 </svg>

@@ -1,8 +1,5 @@
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/gaebolg-lockup-dark.svg">
-    <img src=".github/assets/gaebolg-lockup.svg" alt="Gaebolg" width="420">
-  </picture>
+  <img src=".github/assets/gaebolg-lockup.svg" alt="Gaebolg" width="420">
 </p>
 
 # Gaebolg
@@ -229,7 +226,7 @@ Project policies and direction:
 Thanks to everyone who has contributed to Gaebolg.
 
 <a href="https://github.com/traffic-hunter/gaebolg/graphs/contributors">
-  <img src="https://contrib.rocks/image?repo=traffic-hunter/gaebolg" alt="Gaebolg contributors"/>
+  <img src="https://contrib.rocks/image?repo=traffic-hunter/gaebolg&max=100" alt="Gaebolg contributors"/>
 </a>
 
 See the full [GitHub contributors list](https://github.com/traffic-hunter/gaebolg/graphs/contributors).
