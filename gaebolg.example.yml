@@ -39,6 +39,10 @@ dispatch:
   # A queue that ran full refuses SEND until it falls to this many bytes. 0 is
   # 3/4 of max-pending-bytes.
   resume-pending-bytes: 0
+  # How long the queue of a destination that only pattern subscriptions match may
+  # stay empty before it is dropped, 1s or more. "off" keeps it until those
+  # subscriptions end.
+  idle-queue-timeout: 60s
 
 log:
   # debug, info, warn or error.

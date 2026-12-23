@@ -182,7 +182,7 @@ func TestQueueChangesReportARefusal(t *testing.T) {
 		{http.StatusForbidden, "queues can be changed only when the monitor has a token", []string{"pause", "/orders"}},
 		{http.StatusBadRequest, "gaebolg: MaxPendingBytes is -1; it cannot be negative",
 			[]string{"limit", "/orders", "--max-pending-bytes", "-1"}},
-		{http.StatusNotFound, "the destination has no subscribers, so no queue", []string{"purge", "/orders", "--yes"}},
+		{http.StatusNotFound, "the destination has no queue", []string{"purge", "/orders", "--yes"}},
 	} {
 		f := newFakeQueues(t)
 		f.status, f.refusal = tc.status, tc.reason

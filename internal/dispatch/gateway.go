@@ -19,6 +19,7 @@ import (
 	"fmt"
 	"sync"
 	"sync/atomic"
+	"time"
 )
 
 var (
@@ -31,9 +32,14 @@ var (
 	ErrPaused = errors.New("dispatch: queue paused")
 	// ErrClosed is returned by a Gateway that is closed.
 	ErrClosed = errors.New("dispatch: gateway closed")
-	// ErrNoQueue is returned by Purge for a destination that has no subscribers.
+	// ErrNoQueue is returned by Purge for a destination that has no queue: it has no
+	// subscribers, or only patterns match it and it is not in use.
 	ErrNoQueue = errors.New("dispatch: no queue")
 )
+
+// defaultIdleTimeout is how long a queue that only patterns subscribe to stays empty before
+// it goes.
+const defaultIdleTimeout = 60 * time.Second
 
 // Options configures a Gateway. The zero value uses the defaults.
 //
@@ -42,6 +48,12 @@ var (
 type Options struct {
 	MaxPendingBytes    int // most bytes a queue holds (default: no limit)
 	ResumePendingBytes int // a full queue takes messages again at or below this (default 3/4 of MaxPendingBytes)
+
+	// IdleTimeout is how long a queue that only pattern subscriptions use may stay empty
+	// before it is taken away. The next message to its destination makes a new one. The
+	// default is 60 seconds, and a negative value keeps such a queue until those
+	// subscriptions end.
+	IdleTimeout time.Duration
 }
 
 // Message is one message a client sent to a destination.
@@ -94,7 +106,7 @@ type Subscription struct {
 	g         *Gateway
 	r         route
 	s         Subscriber
-	queues    []*queue // those it is a subscriber of; guarded by g.mu
+	queues    map[*queue]struct{} // those a pattern subscription has joined; guarded by g.mu
 	cancelled atomic.Bool
 }
 
@@ -119,7 +131,7 @@ func (g *Gateway) Options() Options {
 // SetOptions changes the options of the queues made from now on, and reads opts as
 // NewGateway does. A queue keeps the options it was made with: a destination gets a queue
 // with its first subscriber and loses it with its last. A destination with a Policy of its
-// own does not use the options.
+// own does not use the limits.
 func (g *Gateway) SetOptions(opts Options) {
 	opts = withDefaults(opts)
 	g.mu.Lock()
@@ -133,6 +145,9 @@ func withDefaults(opts Options) Options {
 	} else if opts.ResumePendingBytes <= 0 || opts.ResumePendingBytes >= opts.MaxPendingBytes {
 		// At least one byte below the limit, even for a tiny one.
 		opts.ResumePendingBytes = opts.MaxPendingBytes - max(1, opts.MaxPendingBytes/4)
+	}
+	if opts.IdleTimeout == 0 {
+		opts.IdleTimeout = defaultIdleTimeout
 	}
 	return opts
 }
@@ -153,6 +168,7 @@ func (g *Gateway) Subscribe(group, destination string, s Subscriber) (*Subscript
 	}
 	sub := &Subscription{g: g, r: r, s: s}
 	if IsPattern(r.destination) {
+		sub.queues = make(map[*queue]struct{})
 		path := r.segments()
 		g.patterns.put(path, sub)
 		for _, q := range g.paths.search(path) {
@@ -171,7 +187,9 @@ func (g *Gateway) Subscribe(group, destination string, s Subscriber) (*Subscript
 // join makes sub a subscriber of q. g.mu must be held.
 func (sub *Subscription) join(q *queue) {
 	q.add(sub)
-	sub.queues = append(sub.queues, q)
+	if sub.queues != nil {
+		sub.queues[q] = struct{}{}
+	}
 }
 
 // Cancel ends the subscription. A Deliver that is running may finish, but none starts
@@ -188,36 +206,60 @@ func (sub *Subscription) Cancel() {
 	if g.closed {
 		return // Close has closed the queues already
 	}
-	if IsPattern(sub.r.destination) {
-		g.patterns.delete(sub.r.segments(), sub)
+	if !IsPattern(sub.r.destination) {
+		// The destination has kept this queue, since it has had sub as a subscriber.
+		g.leaveLocked(sub, g.queues[sub.r])
+		return
 	}
-	for _, q := range sub.queues {
-		if q.remove(sub) == 0 {
-			g.stopLocked(q)
-		}
+	g.patterns.delete(sub.r.segments(), sub)
+	for q := range sub.queues {
+		g.leaveLocked(sub, q)
 	}
 	sub.queues = nil
+}
+
+// leaveLocked takes sub out of the subscribers of q, and takes q away if it was the last.
+// g.mu must be held.
+func (g *Gateway) leaveLocked(sub *Subscription, q *queue) {
+	if q.remove(sub) == 0 {
+		g.forgetLocked(q)
+		q.close()
+	}
 }
 
 // startLocked makes the queue of r, which has none, with subs as its first subscribers.
 // g.mu must be held.
 func (g *Gateway) startLocked(r route, subs []*Subscription) *queue {
 	p, _ := g.policyLocked(r)
-	q := newQueue(r, p, &g.counts)
+	q := newQueue(r, p, g.opts.IdleTimeout, &g.counts)
 	g.queues[r] = q
 	g.paths.put(r.segments(), q)
 	for _, sub := range subs {
 		sub.join(q)
 	}
-	g.wg.Go(q.run)
+	g.wg.Go(func() { q.run(g.dropIdle) })
 	return q
 }
 
-// stopLocked takes away q, which has no subscriber left. g.mu must be held.
-func (g *Gateway) stopLocked(q *queue) {
+// forgetLocked takes q, which is closed or about to be, out of the Gateway. g.mu must be
+// held.
+func (g *Gateway) forgetLocked(q *queue) {
 	delete(g.queues, q.r)
 	g.paths.delete(q.r.segments(), q)
-	q.close()
+}
+
+// dropIdle takes away q if it is empty and only patterns subscribe to it. Those
+// subscriptions stay, and join the queue the next message to the destination makes.
+func (g *Gateway) dropIdle(q *queue) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.closed || !q.closeIdle() {
+		return
+	}
+	g.forgetLocked(q)
+	for _, sub := range q.subs { // nothing changes the subscribers without g.mu
+		delete(sub.queues, q)
+	}
 }
 
 // patternsLocked returns the pattern subscriptions that match r, a destination. g.mu must
@@ -264,6 +306,19 @@ func (g *Gateway) DispatchFanout(m Message) (Fanout, error) {
 		return g.dispatchPattern(r, m)
 	}
 
+	f, err := g.dispatchOne(r, m)
+	for err == errQueueGone {
+		// The queue went between finding it and the push. It is out of the Gateway by now,
+		// so the next try finds a new one, or none.
+		f, err = g.dispatchOne(r, m)
+	}
+	g.countRefused(err)
+	return f, err
+}
+
+// dispatchOne is DispatchFanout of m to the destination r. It returns errQueueGone when
+// the queue it found is closed before it takes m.
+func (g *Gateway) dispatchOne(r route, m Message) (Fanout, error) {
 	g.mu.Lock()
 	closed, q := g.closed, g.queues[r]
 	if q == nil && !closed {
@@ -278,26 +333,21 @@ func (g *Gateway) DispatchFanout(m Message) (Fanout, error) {
 	}
 	g.mu.Unlock()
 
-	var f Fanout
 	if q != nil {
-		err = q.push(m)
-		f = fanoutOf(err)
-	} else {
-		// Too large is about the message alone, so it is refused even with no subscriber.
-		switch {
-		case p.MaxPendingBytes > 0 && len(m.Body) > p.MaxPendingBytes:
-			err = ErrMessageTooLarge
-		case closed:
-			err = ErrClosed
-		case p.Paused:
-			err = ErrPaused
-		default:
-			g.counts.dropped.Add(1)
-		}
+		err := q.push(m)
+		return fanoutOf(err), err
 	}
-
-	g.countRefused(err)
-	return f, err
+	// Too large is about the message alone, so it is refused even with no subscriber.
+	switch {
+	case p.MaxPendingBytes > 0 && len(m.Body) > p.MaxPendingBytes:
+		return Fanout{}, ErrMessageTooLarge
+	case closed:
+		return Fanout{}, ErrClosed
+	case p.Paused:
+		return Fanout{}, ErrPaused
+	}
+	g.counts.dropped.Add(1)
+	return Fanout{}, nil
 }
 
 // dispatchPattern is DispatchFanout of m to the destinations the pattern r matches.
@@ -314,15 +364,14 @@ func (g *Gateway) dispatchPattern(r route, m Message) (Fanout, error) {
 		g.countRefused(ErrClosed)
 		return Fanout{}, ErrClosed
 	}
-	if len(queues) == 0 {
-		g.counts.dropped.Add(1)
-		return Fanout{}, nil
-	}
 	var f Fanout
 	var first error
 	for _, q := range queues {
 		m.Destination = q.r.destination
 		err := q.push(m)
+		if err == errQueueGone {
+			continue // as if it had gone before the search
+		}
 		g.countRefused(err)
 		one := fanoutOf(err)
 		f.Queued += one.Queued
@@ -333,6 +382,9 @@ func (g *Gateway) dispatchPattern(r route, m Message) (Fanout, error) {
 	}
 	if f.Queued > 0 {
 		return f, nil
+	}
+	if f.Refused == 0 {
+		g.counts.dropped.Add(1)
 	}
 	return f, first
 }

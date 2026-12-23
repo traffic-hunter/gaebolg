@@ -23,9 +23,9 @@ import (
 	"github.com/traffic-hunter/gaebolg/internal/dispatch"
 )
 
-// ErrNoQueue is returned by [Server.PurgeQueue] for a destination that has no
-// subscribers, and so no queue.
-var ErrNoQueue = errors.New("gaebolg: the destination has no subscribers, so no queue")
+// ErrNoQueue is returned by [Server.PurgeQueue] for a destination that has no queue: it
+// has no subscribers, or only patterns match it and it is not in use.
+var ErrNoQueue = errors.New("gaebolg: the destination has no queue")
 
 // QueuePolicy is how the queue of one destination in one group takes messages. A
 // destination follows the queue limits of the [Settings] until [Server.UpdateQueue] gives

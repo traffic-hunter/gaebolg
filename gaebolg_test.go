@@ -270,6 +270,7 @@ func TestNewChecksConfig(t *testing.T) {
 		"ResumePendingBytes at the max":   {MaxPendingBytes: 100, ResumePendingBytes: 100},
 		"ResumePendingBytes over the max": {MaxPendingBytes: 100, ResumePendingBytes: 200},
 		"ResumePendingBytes with no max":  {ResumePendingBytes: 50},
+		"IdleQueueTimeout under 1s":       {IdleQueueTimeout: 999 * time.Millisecond},
 		"WebSocketPath without a slash":   {WebSocketPath: "stomp"},
 		"MonitorToken without an address": {MonitorToken: "s3cret"},
 	}
@@ -281,11 +282,12 @@ func TestNewChecksConfig(t *testing.T) {
 
 	good := map[string]Config{
 		"zero value":               {},
-		"everything turned off":    {ConnectTimeout: -1, HeartbeatSend: -1, HeartbeatReceive: -1},
+		"everything turned off":    {ConnectTimeout: -1, HeartbeatSend: -1, HeartbeatReceive: -1, IdleQueueTimeout: -1},
 		"heartbeats at 1ms":        {HeartbeatSend: time.Millisecond, HeartbeatReceive: time.Millisecond},
 		"a small frame size limit": {MaxFrameSize: 1},
 		"a queue limit":            {MaxPendingBytes: 100},
 		"a queue limit and resume": {MaxPendingBytes: 100, ResumePendingBytes: 99},
+		"an idle queue timeout":    {IdleQueueTimeout: time.Second},
 		"a subscription limit":     {MaxSubscriptions: 1},
 		"WebSocket at the root":    {WebSocketPath: "/"},
 		"WebSocket at a path":      {WebSocketPath: "/stomp"},

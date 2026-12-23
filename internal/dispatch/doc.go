@@ -42,7 +42,9 @@
 // A destination can be a pattern: a segment of * stands for exactly one segment, and one
 // of ** for zero or more, so /queue/**/ee matches /queue/ee and /queue/a/b/ee. A pattern
 // subscription joins the queue of every destination in its group that the pattern
-// matches, and a destination only patterns match gets a queue with its first message.
+// matches, and a destination only patterns match gets a queue with its first message. That
+// queue goes once it has been empty for the IdleTimeout of [Options], so names that are used
+// once, such as /orders/1 and /orders/2, do not add up, and the next message makes a new one.
 // [Gateway.Dispatch] to a pattern puts the message on the queue of every destination it
 // matches that has one. A Policy names one destination, never a pattern.
 //

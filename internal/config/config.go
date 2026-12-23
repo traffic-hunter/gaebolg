@@ -70,8 +70,9 @@ type stomp struct {
 }
 
 type dispatch struct {
-	MaxPendingBytes    int `yaml:"max-pending-bytes"`
-	ResumePendingBytes int `yaml:"resume-pending-bytes"`
+	MaxPendingBytes    int       `yaml:"max-pending-bytes"`
+	ResumePendingBytes int       `yaml:"resume-pending-bytes"`
+	IdleQueueTimeout   yaml.Node `yaml:"idle-queue-timeout"`
 }
 
 type logging struct {
@@ -163,6 +164,9 @@ func parse(data []byte) (gaebolg.Config, error) {
 		return gaebolg.Config{}, err
 	}
 	if cfg.HeartbeatReceive, err = duration("heartbeat-receive", &f.Stomp.HeartbeatReceive); err != nil {
+		return gaebolg.Config{}, err
+	}
+	if cfg.IdleQueueTimeout, err = duration("idle-queue-timeout", &f.Dispatch.IdleQueueTimeout); err != nil {
 		return gaebolg.Config{}, err
 	}
 	if f.TLS != nil {

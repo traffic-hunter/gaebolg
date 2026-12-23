@@ -100,6 +100,7 @@ stomp:
 dispatch:
   max-pending-bytes: 4096
   resume-pending-bytes: 1024
+  idle-queue-timeout: 5m
 log:
   level: debug
   format: json
@@ -122,6 +123,7 @@ monitor:
 		MaxSubscriptions:   10,
 		MaxPendingBytes:    4096,
 		ResumePendingBytes: 1024,
+		IdleQueueTimeout:   5 * time.Minute,
 		MonitorAddr:        "0.0.0.0:7000",
 		MonitorToken:       "s3cret",
 	}
@@ -189,14 +191,14 @@ func TestParseMonitorWithoutAddr(t *testing.T) {
 }
 
 func TestParseOff(t *testing.T) {
-	in := "stomp:\n  connect-timeout: off\n  heartbeat-send: off\n  heartbeat-receive: off\n"
+	in := "stomp:\n  connect-timeout: off\n  heartbeat-send: off\n  heartbeat-receive: off\ndispatch:\n  idle-queue-timeout: off\n"
 	cfg, err := Parse([]byte(in))
 	if err != nil {
 		t.Fatal(err)
 	}
-	if cfg.ConnectTimeout >= 0 || cfg.HeartbeatSend >= 0 || cfg.HeartbeatReceive >= 0 {
-		t.Errorf("got %v, %v, %v; want every one negative, which turns it off",
-			cfg.ConnectTimeout, cfg.HeartbeatSend, cfg.HeartbeatReceive)
+	if cfg.ConnectTimeout >= 0 || cfg.HeartbeatSend >= 0 || cfg.HeartbeatReceive >= 0 || cfg.IdleQueueTimeout >= 0 {
+		t.Errorf("got %v, %v, %v, %v; want every one negative, which turns it off",
+			cfg.ConnectTimeout, cfg.HeartbeatSend, cfg.HeartbeatReceive, cfg.IdleQueueTimeout)
 	}
 }
 
@@ -325,6 +327,7 @@ func TestExampleFile(t *testing.T) {
 		HeartbeatSend:    time.Second,
 		HeartbeatReceive: time.Second,
 		MaxSubscriptions: 1000,
+		IdleQueueTimeout: 60 * time.Second,
 	}
 	if got := withoutLoggerAndTLS(cfg); got != want {
 		t.Errorf("got  %+v\nwant %+v", got, want)
