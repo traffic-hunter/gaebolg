@@ -32,6 +32,7 @@ type Options struct {
 	Logger           *slog.Logger  // where the server logs (default slog.Default())
 	TLSConfig        *tls.Config   // serves TLS when set (default plain TCP)
 	HandshakeTimeout time.Duration // limit for the TLS handshake (default 10s)
+	LingerTimeout    time.Duration // how long CloseAfterFlush waits for the peer to close (default 2s)
 	WriteBuffer      int           // socket send buffer in bytes (default: the OS default)
 	KeepAlivePeriod  time.Duration // TCP keep-alive period; negative turns it off (default: as the listener set it)
 }
@@ -68,6 +69,9 @@ func NewServer(h Handler, opts Options) *Server {
 	if opts.HandshakeTimeout == 0 {
 		opts.HandshakeTimeout = 10 * time.Second
 	}
+	if opts.LingerTimeout == 0 {
+		opts.LingerTimeout = 2 * time.Second
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	return &Server{
 		handler: h,
@@ -101,7 +105,7 @@ func (s *Server) Serve(ln net.Listener) error {
 		if s.opts.TLSConfig != nil {
 			nc = tls.Server(nc, s.opts.TLSConfig)
 		}
-		c := newConn(nc, s.opts.HighWatermark, s.opts.LowWatermark)
+		c := newConn(nc, s.opts)
 		if !s.add(c) {
 			// Accepted while Shutdown was closing the listener.
 			c.Close()

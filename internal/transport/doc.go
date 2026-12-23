@@ -24,6 +24,12 @@
 // [Conn.TrySend] refuses new data from when the queue reaches the high watermark until it
 // falls back to the low one, and [Conn.Send] queues it anyway.
 //
+// [Conn.CloseAfterFlush] writes out what is queued, then shuts down the writing side and
+// reads until the client closes its own, for at most [Options.LingerTimeout], before it
+// closes the connection. Closing a socket that has unread input resets the connection, and
+// the client could lose the last bytes it was sent, such as the error that ended the
+// session.
+//
 // [Server.Shutdown] stops accepting, writes out what is queued and waits for the handlers
 // to return.
 package transport

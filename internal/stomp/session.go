@@ -243,10 +243,12 @@ func (s *session) send(f Frame) {
 }
 
 // close ends the session after the frames queued so far are written. It waits for that,
-// because the server drops the queue as soon as Serve returns.
+// because the server drops the queue as soon as Serve returns. The subscriptions end
+// first: the client may take a while to close its side.
 func (s *session) close() {
 	s.closed = true
 	s.c.CloseAfterFlush()
+	s.unsubscribeAll()
 
 	select {
 	case <-s.c.Done():

@@ -147,7 +147,8 @@ func (c *client) readError(message, detail string) Frame {
 	return f
 }
 
-// expectClosed checks that the server closed the connection without sending more.
+// expectClosed checks that the server closed the connection without sending more, and
+// closes it in turn, as a client does.
 func (c *client) expectClosed() {
 	c.t.Helper()
 
@@ -155,6 +156,7 @@ func (c *client) expectClosed() {
 	if err != io.EOF {
 		c.t.Fatalf("ReadFrame returned %v %v, want io.EOF", f, err)
 	}
+	c.conn.Close()
 }
 
 func checkHeader(t *testing.T, f Frame, name HeaderName, want string) {
@@ -324,6 +326,17 @@ func TestBrokenFrameIsRejected(t *testing.T) {
 			c.expectError("2101 Invalid frame", "The frame could not be parsed.")
 		})
 	}
+}
+
+func TestErrorFrameSurvivesFramesTheServerNeverReads(t *testing.T) {
+	addr := startServer(t, Options{})
+	c := dial(t, addr)
+	c.connect()
+
+	// The SEND frames after the broken one are still unread when the server closes.
+	c.write("HELLO\n\n\x00" + strings.Repeat("SEND\ndestination:/orders\n\nhello\x00", 2000))
+	time.Sleep(200 * time.Millisecond)
+	c.expectError("2101 Invalid frame", "The frame could not be parsed.")
 }
 
 func TestFrameOverTheLimitIsRejected(t *testing.T) {

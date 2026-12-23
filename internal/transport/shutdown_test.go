@@ -277,6 +277,25 @@ func settledGoroutines() int {
 	return n
 }
 
+func TestShutdownDoesNotWaitForIdleClients(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := idleHandler{started: make(chan struct{}, 1)}
+	srv := transport.NewServer(h, transport.Options{LingerTimeout: time.Minute})
+	go srv.Serve(ln)
+
+	conn, err := net.Dial("tcp", ln.Addr().String())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close()
+	<-h.started
+
+	shutdown(t, srv)
+}
+
 func TestShutdownLeavesNoGoroutines(t *testing.T) {
 	before := settledGoroutines()
 

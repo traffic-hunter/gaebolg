@@ -15,6 +15,7 @@
 package transport
 
 import (
+	"io"
 	"net"
 	"sync"
 	"time"
@@ -22,15 +23,17 @@ import (
 
 // Conn is one accepted connection.
 type Conn struct {
-	nc   net.Conn
-	high int
-	low  int
+	nc            net.Conn
+	high          int
+	low           int
+	lingerTimeout time.Duration
 
-	mu           sync.Mutex // guards the six fields below
+	mu           sync.Mutex // guards the seven fields below
 	pending      net.Buffers
 	pendingBytes int
 	writable     bool
 	closing      bool
+	noLinger     bool // close at once after the flush, without waiting for the peer
 	closed       bool
 	onShutdown   func()
 
@@ -39,14 +42,15 @@ type Conn struct {
 	closeOnce sync.Once
 }
 
-func newConn(nc net.Conn, high, low int) *Conn {
+func newConn(nc net.Conn, opts Options) *Conn {
 	return &Conn{
-		nc:       nc,
-		high:     high,
-		low:      low,
-		writable: true,
-		wake:     make(chan struct{}, 1),
-		done:     make(chan struct{}),
+		nc:            nc,
+		high:          opts.HighWatermark,
+		low:           opts.LowWatermark,
+		lingerTimeout: opts.LingerTimeout,
+		writable:      true,
+		wake:          make(chan struct{}, 1),
+		done:          make(chan struct{}),
 	}
 }
 
@@ -101,11 +105,24 @@ func (c *Conn) Done() <-chan struct{} {
 	return c.done
 }
 
+// CloseAfterFlush closes the connection once the bytes queued so far are written, and
+// refuses any sent after it. The connection then shuts down its writing side, so the
+// peer reads those bytes and then the end of the stream, and is closed once the peer
+// closes its side or after Options.LingerTimeout.
 func (c *Conn) CloseAfterFlush() {
+	c.closeAfterFlush(false)
+}
+
+// EndAfterFlush is CloseAfterFlush without the wait for the peer. It is for a peer that
+// has said it sends no more, and for one that is not owed a last word.
+func (c *Conn) EndAfterFlush() {
+	c.closeAfterFlush(true)
+}
+
+func (c *Conn) closeAfterFlush(noLinger bool) {
 	c.mu.Lock()
-
 	c.closing = true
-
+	c.noLinger = c.noLinger || noLinger // a later CloseAfterFlush does not bring the wait back
 	c.mu.Unlock()
 
 	select {
@@ -115,7 +132,7 @@ func (c *Conn) CloseAfterFlush() {
 }
 
 // OnShutdown makes Server.Shutdown call f for this connection in place of
-// CloseAfterFlush, so a protocol can say goodbye first. f must close the connection,
+// EndAfterFlush, so a protocol can say goodbye first. f must close the connection,
 // and must not block.
 func (c *Conn) OnShutdown(f func()) {
 	c.mu.Lock()
@@ -130,7 +147,7 @@ func (c *Conn) shutdown() {
 	c.mu.Unlock()
 
 	if f == nil {
-		f = c.CloseAfterFlush
+		f = c.EndAfterFlush // idle clients must not hold up the shutdown
 	}
 	f()
 }
@@ -194,11 +211,31 @@ func (c *Conn) writeLoop() {
 			c.writable = true
 		}
 		flushed := c.closing && len(c.pending) == 0
+		noLinger := c.noLinger
 		c.mu.Unlock()
 
+		if flushed && err == nil && !noLinger {
+			c.linger()
+		}
 		if flushed || err != nil {
 			c.Close()
 			return
 		}
 	}
+}
+
+// linger gets the connection ready to close after its last bytes are written. Closing a
+// socket with unread input sends a reset, and a peer that gets one may drop what it has
+// not read yet, such as the error that ended the connection. So linger shuts down the
+// writing side and reads until the peer closes its own, or until lingerTimeout.
+func (c *Conn) linger() {
+	cw, ok := c.nc.(interface{ CloseWrite() error })
+	if !ok || cw.CloseWrite() != nil {
+		return
+	}
+	// A timer and not a read deadline, which the handler may be moving. Close stops the
+	// Read here and one in the handler.
+	stop := time.AfterFunc(c.lingerTimeout, func() { c.Close() })
+	defer stop.Stop()
+	_, _ = io.Copy(io.Discard, c.nc)
 }
