@@ -50,7 +50,7 @@ type QueueStats struct {
 	Destination        string
 	Subscribers        int
 	Messages           int  // messages not yet given to every subscriber
-	PendingBytes       int  // Body bytes of those messages
+	PendingBytes       int  // Body and Headers bytes of those messages
 	MaxPendingBytes    int  // 0 is no limit
 	ResumePendingBytes int  // a full queue takes messages again at or below this
 	Full               bool // refusing messages until PendingBytes falls to ResumePendingBytes

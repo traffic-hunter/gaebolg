@@ -33,7 +33,7 @@ type subscription struct {
 // Deliver queues the MESSAGE frame for m. It runs on a goroutine of the Gateway, not the
 // session's. A client whose queue is over its high watermark misses m.
 func (s *subscription) Deliver(m dispatch.Message) bool {
-	headers := make([]Header, 0, 6)
+	headers := make([]Header, 0, 6+len(m.Headers))
 	headers = append(headers,
 		Header{HeaderDestination, m.Destination},
 		Header{HeaderSubscription, s.id},
@@ -47,6 +47,9 @@ func (s *subscription) Deliver(m dispatch.Message) bool {
 	}
 	if len(m.Body) > 0 {
 		headers = append(headers, Header{HeaderContentLength, strconv.Itoa(len(m.Body))})
+	}
+	for _, h := range m.Headers {
+		headers = append(headers, Header{HeaderName(h.Name), h.Value})
 	}
 
 	f := Frame{Command: Message, Headers: headers, Body: m.Body}

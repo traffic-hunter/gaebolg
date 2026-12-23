@@ -26,11 +26,17 @@ import (
 // DefaultMaxFrameSize is the frame size limit of a Decoder made by NewDecoder.
 const DefaultMaxFrameSize = 64 << 10
 
+// MaxHeaders is the most headers a frame may have, not counting repeated ones.
+const MaxHeaders = 100
+
 // ErrInvalidFrame reports bytes that do not make a STOMP frame.
 var ErrInvalidFrame = errors.New("stomp: invalid frame")
 
 // ErrFrameTooLarge reports a frame longer than the decoder accepts.
 var ErrFrameTooLarge = errors.New("stomp: frame too large")
+
+// ErrTooManyHeaders reports a frame with more than MaxHeaders headers.
+var ErrTooManyHeaders = errors.New("stomp: too many headers")
 
 // Decoder reads STOMP frames from a stream.
 type Decoder struct {
@@ -113,11 +119,14 @@ func (d *Decoder) readFrame() (Frame, error) {
 			}
 		}
 		key := HeaderName(name)
-		if !key.known() {
+		if key == "" {
 			continue
 		}
 		if _, seen := f.Header(key); seen {
 			continue
+		}
+		if len(f.Headers) == MaxHeaders {
+			return Frame{}, fmt.Errorf("%w: limit is %d", ErrTooManyHeaders, MaxHeaders)
 		}
 
 		if key == HeaderContentLength {

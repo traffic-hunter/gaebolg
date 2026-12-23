@@ -83,6 +83,9 @@ func (s *session) readFailed(err error) error {
 		s.reject(Frame{}, codeFrameTooLarge,
 			fmt.Sprintf("A frame can be at most %d bytes.", s.opts.MaxFrameSize))
 		return nil
+	case errors.Is(err, ErrTooManyHeaders):
+		s.reject(Frame{}, codeFrameTooLarge, fmt.Sprintf("A frame can have at most %d headers.", MaxHeaders))
+		return nil
 	case errors.Is(err, ErrInvalidFrame):
 		s.reject(Frame{}, codeInvalidFrame, "The frame could not be parsed.")
 		return nil

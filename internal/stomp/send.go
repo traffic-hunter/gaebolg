@@ -46,6 +46,7 @@ func (s *session) handleSend(f Frame) {
 		Group:       group,
 		Destination: destination,
 		ContentType: contentType,
+		Headers:     senderHeaders(f),
 		Body:        f.Body,
 	})
 	if err != nil {
@@ -61,6 +62,22 @@ func (s *session) handleSend(f Frame) {
 		Header{HeaderQueued, strconv.Itoa(fanout.Queued)},
 		Header{HeaderRefused, strconv.Itoa(fanout.Refused)},
 	)
+}
+
+// senderHeaders returns the headers of the SEND f that are the sender's own, which STOMP has
+// the MESSAGE frames carry too. The others have a meaning in SEND or MESSAGE, or are secret.
+func senderHeaders(f Frame) []dispatch.Header {
+	var own []dispatch.Header
+	for _, h := range f.Headers {
+		switch h.Name {
+		case HeaderDestination, HeaderGroup, HeaderContentType, HeaderContentLength,
+			HeaderReceipt, HeaderTransaction, HeaderMessageID, HeaderSubscription, HeaderAck,
+			HeaderLogin, HeaderPasscode:
+		default:
+			own = append(own, dispatch.Header{Name: string(h.Name), Value: h.Value})
+		}
+	}
+	return own
 }
 
 // sendFailed answers a SEND that Gateway.Dispatch refused with the ERROR frame for err.

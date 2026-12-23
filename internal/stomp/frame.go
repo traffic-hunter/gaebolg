@@ -51,7 +51,7 @@ func (c Command) valid() bool {
 // HeaderName names a header of a STOMP frame.
 type HeaderName string
 
-// The header names the server uses. The decoder keeps these and drops every other one.
+// The header names the server uses. A frame may carry others.
 const (
 	HeaderAcceptVersion HeaderName = "accept-version"
 	HeaderHost          HeaderName = "host"
@@ -76,19 +76,6 @@ const (
 	HeaderQueued        HeaderName = "queued"
 	HeaderRefused       HeaderName = "refused"
 )
-
-// known reports whether n is one of the header names the decoder keeps.
-func (n HeaderName) known() bool {
-	switch n {
-	case HeaderAcceptVersion, HeaderHost, HeaderLogin, HeaderPasscode, HeaderHeartBeat,
-		HeaderVersion, HeaderSession, HeaderServer, HeaderDestination, HeaderID, HeaderAck,
-		HeaderTransaction, HeaderReceipt, HeaderMessageID, HeaderSubscription,
-		HeaderReceiptID, HeaderMessage, HeaderContentLength, HeaderContentType, HeaderGroup,
-		HeaderQueued, HeaderRefused:
-		return true
-	}
-	return false
-}
 
 // Header is one header line of a frame.
 type Header struct {
@@ -126,12 +113,13 @@ func (f Frame) AppendTo(dst []byte) []byte {
 
 	escape := f.Command != Connect && f.Command != Connected
 	for _, h := range f.Headers {
-		dst = append(dst, h.Name...)
-		dst = append(dst, ':')
-
 		if escape {
+			dst = append(dst, escapeHeader(string(h.Name))...)
+			dst = append(dst, ':')
 			dst = append(dst, escapeHeader(h.Value)...)
 		} else {
+			dst = append(dst, h.Name...)
+			dst = append(dst, ':')
 			dst = append(dst, h.Value...)
 		}
 

@@ -52,6 +52,11 @@ clustering, or guaranteed recovery across server restarts is required.
   frames, the SEND receipt, and an ERROR frame that refuses the SEND carry it,
   and the server logs each session under the same session id, so a message can
   be traced from the client to the server's log.
+- A frame has at most 100 headers. The MESSAGE frames for a SEND carry the
+  headers its sender made up, such as `x-trace`, next to the ones the server
+  sets. Headers with a meaning of their own in SEND or MESSAGE, such as
+  `receipt`, `ack`, and `message-id`, are not passed on, and neither are `login`
+  and `passcode`.
 
 ## Destinations
 

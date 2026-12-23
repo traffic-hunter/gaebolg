@@ -43,8 +43,8 @@ const defaultIdleTimeout = 60 * time.Second
 
 // Options configures a Gateway. The zero value uses the defaults.
 //
-// A queue counts the Body bytes of each message from Dispatch until every subscriber has
-// it. Once it is full, it refuses every message until it falls to ResumePendingBytes.
+// A queue counts the Body and Headers bytes of each message from Dispatch until every
+// subscriber has it. Once it is full, it refuses every message until it falls to ResumePendingBytes.
 type Options struct {
 	MaxPendingBytes    int // most bytes a queue holds (default: no limit)
 	ResumePendingBytes int // a full queue takes messages again at or below this (default 3/4 of MaxPendingBytes)
@@ -58,11 +58,26 @@ type Options struct {
 
 // Message is one message a client sent to a destination.
 type Message struct {
-	ID          string // names the message to every subscriber; dispatch does not read it
-	Group       string // destination group; empty means DefaultGroup
-	Destination string // where the message goes, such as /orders
-	ContentType string // type of Body; empty when the sender gave none
-	Body        []byte // nobody changes it once the message is dispatched
+	ID          string   // names the message to every subscriber; dispatch does not read it
+	Group       string   // destination group; empty means DefaultGroup
+	Destination string   // where the message goes, such as /orders
+	ContentType string   // type of Body; empty when the sender gave none
+	Headers     []Header // the sender's own; dispatch does not read them
+	Body        []byte   // nobody changes it or Headers once the message is dispatched
+}
+
+// Header is a header the sender of a Message gave it.
+type Header struct {
+	Name, Value string
+}
+
+// size returns the bytes m counts for in a queue: those of its Body and its Headers.
+func (m Message) size() int {
+	n := len(m.Body)
+	for _, h := range m.Headers {
+		n += len(h.Name) + len(h.Value)
+	}
+	return n
 }
 
 // Subscriber takes the messages of the subscriptions it holds.
@@ -339,7 +354,7 @@ func (g *Gateway) dispatchOne(r route, m Message) (Fanout, error) {
 	}
 	// Too large is about the message alone, so it is refused even with no subscriber.
 	switch {
-	case p.MaxPendingBytes > 0 && len(m.Body) > p.MaxPendingBytes:
+	case p.MaxPendingBytes > 0 && m.size() > p.MaxPendingBytes:
 		return Fanout{}, ErrMessageTooLarge
 	case closed:
 		return Fanout{}, ErrClosed

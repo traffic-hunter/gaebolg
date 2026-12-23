@@ -57,6 +57,14 @@ func TestFrameAppendTo(t *testing.T) {
 			want: "ERROR\r\nmessage:not found\\c /queue/a\\nsecond line\r\n\r\n\x00",
 		},
 		{
+			name: "header names are escaped",
+			frame: Frame{
+				Command: Message,
+				Headers: []Header{{"x\nmessage-id:forged", "1"}},
+			},
+			want: "MESSAGE\r\nx\\nmessage-id\\cforged:1\r\n\r\n\x00",
+		},
+		{
 			name: "CONNECTED header values are not escaped",
 			frame: Frame{
 				Command: Connected,

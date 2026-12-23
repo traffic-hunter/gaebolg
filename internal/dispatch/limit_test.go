@@ -101,6 +101,26 @@ func TestDispatchRejectsMessageLargerThanLimit(t *testing.T) {
 	r.none(t)
 }
 
+func TestHeadersCountTowardTheLimit(t *testing.T) {
+	g := NewGateway(Options{MaxPendingBytes: 100})
+	m := sized("a", 90)
+	m.Headers = []Header{{"trace", "123456"}} // 101 bytes
+	wantDispatchError(t, g, m, ErrMessageTooLarge)
+
+	s := newStepper(t)
+	subscribe(t, g, "", "/orders", s)
+	wantDispatchError(t, g, m, ErrMessageTooLarge)
+
+	m.Headers[0].Value = "12345"
+	dispatch(t, g, m)
+	s.waitEntered(t, m)
+	if q := queuesOf(t, g); len(q) != 1 || q[0].PendingBytes != 100 {
+		t.Errorf("Queues = %+v, want one of 100 bytes", q)
+	}
+	s.next()
+	eventually(t, "the queue draining", func() bool { return queuesOf(t, g)[0].PendingBytes == 0 })
+}
+
 func TestFullQueueRefusesUntilItDrainsToResume(t *testing.T) {
 	g := NewGateway(Options{MaxPendingBytes: 100, ResumePendingBytes: 50})
 	s := newStepper(t)
