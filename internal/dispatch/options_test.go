@@ -17,6 +17,7 @@ package dispatch
 import (
 	"sync"
 	"testing"
+	"time"
 )
 
 func TestOptionsAreTheOnesInEffect(t *testing.T) {
@@ -24,12 +25,14 @@ func TestOptionsAreTheOnesInEffect(t *testing.T) {
 		opts Options
 		want Options
 	}{
-		{Options{}, Options{}},
-		{Options{MaxPendingBytes: 100}, Options{MaxPendingBytes: 100, ResumePendingBytes: 75}},
-		{Options{MaxPendingBytes: 100, ResumePendingBytes: 50}, Options{MaxPendingBytes: 100, ResumePendingBytes: 50}},
-		{Options{MaxPendingBytes: 100, ResumePendingBytes: 100}, Options{MaxPendingBytes: 100, ResumePendingBytes: 75}},
-		{Options{MaxPendingBytes: 1}, Options{MaxPendingBytes: 1, ResumePendingBytes: 0}},
-		{Options{MaxPendingBytes: -5, ResumePendingBytes: 3}, Options{}},
+		{Options{}, Options{IdleTimeout: time.Minute}},
+		{Options{MaxPendingBytes: 100}, Options{MaxPendingBytes: 100, ResumePendingBytes: 75, IdleTimeout: time.Minute}},
+		{Options{MaxPendingBytes: 100, ResumePendingBytes: 50}, Options{MaxPendingBytes: 100, ResumePendingBytes: 50, IdleTimeout: time.Minute}},
+		{Options{MaxPendingBytes: 100, ResumePendingBytes: 100}, Options{MaxPendingBytes: 100, ResumePendingBytes: 75, IdleTimeout: time.Minute}},
+		{Options{MaxPendingBytes: 1}, Options{MaxPendingBytes: 1, ResumePendingBytes: 0, IdleTimeout: time.Minute}},
+		{Options{MaxPendingBytes: -5, ResumePendingBytes: 3}, Options{IdleTimeout: time.Minute}},
+		{Options{IdleTimeout: time.Second}, Options{IdleTimeout: time.Second}},
+		{Options{IdleTimeout: -1}, Options{IdleTimeout: -1}},
 	}
 	for _, tc := range cases {
 		if got := NewGateway(tc.opts).Options(); got != tc.want {

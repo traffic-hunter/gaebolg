@@ -78,8 +78,9 @@ func (g *Gateway) Stats() Stats {
 }
 
 // Queues returns the queues of group, or of every group when group is empty, sorted by
-// group and destination. A destination has a queue while it has subscribers, and is
-// listed while it has a queue or a Policy of its own.
+// group and destination. A destination has a queue while it has subscribers of its own, or
+// while it is in use when only patterns match it. It is listed while it has a queue or a
+// Policy of its own.
 func (g *Gateway) Queues(group string) ([]QueueStats, error) {
 	if group != "" {
 		var err error

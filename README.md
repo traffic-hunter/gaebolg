@@ -82,7 +82,11 @@ the destination the message was sent to, not the pattern.
 
 A SEND to a pattern reaches every matching destination that has a queue at
 that moment: one with a subscriber of its own, or one a pattern subscription
-matched when a message was sent to it. Each subscriber gets the message with
+matched when a message was last sent to it. A queue of the second kind is
+dropped once it has been empty for 60 seconds, so destinations that are used
+once do not fill the memory, and the next message to the destination makes a
+new one. `dispatch.idle-queue-timeout` in the settings file changes the time
+or turns this off. Each subscriber gets the message with
 its own destination and the same `message-id`. The receipt also tells how many
 queues took the message and how many refused it, such as a paused one:
 

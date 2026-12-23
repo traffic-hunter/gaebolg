@@ -277,3 +277,17 @@ func TestUpdateSettingsFromManyGoroutines(t *testing.T) {
 		t.Errorf("MaxSubscriptions is %d, want %d", got, 1000+8*100)
 	}
 }
+
+// IdleQueueTimeout is not one of the Settings, so an update must leave it alone.
+func TestUpdateSettingsKeepsTheIdleQueueTimeout(t *testing.T) {
+	srv, err := New(Config{IdleQueueTimeout: 5 * time.Second})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := srv.UpdateSettings(func(s *Settings) { s.MaxPendingBytes = 100 }); err != nil {
+		t.Fatal(err)
+	}
+	if o := srv.gateway.Options(); o.IdleTimeout != 5*time.Second || o.MaxPendingBytes != 100 {
+		t.Fatalf("the gateway has %+v, want the timeout of the Config and the new limit", o)
+	}
+}

@@ -110,6 +110,13 @@ type Config struct {
 	// is 3/4 of MaxPendingBytes.
 	ResumePendingBytes int
 
+	// IdleQueueTimeout is how long the queue of a destination that only pattern
+	// subscriptions match may stay empty before it is dropped. The next message to the
+	// destination makes a new one, but a SEND to a pattern reaches only destinations that
+	// have a queue. The default is 60 seconds, the least is 1 second, and a negative value
+	// keeps each queue until those subscriptions end.
+	IdleQueueTimeout time.Duration
+
 	// MonitorAddr makes the server serve its state as JSON over HTTP on this address, such
 	// as "127.0.0.1:7777": connections, sessions, queues and counts of what happened to
 	// messages, and the settings that Server.UpdateSettings can change. The default, "",
@@ -153,6 +160,11 @@ func New(cfg Config) (*Server, error) {
 	if err := settings.check(); err != nil {
 		return nil, err
 	}
+	// Every queue wakes at this interval while it has nothing to do.
+	if cfg.IdleQueueTimeout > 0 && cfg.IdleQueueTimeout < time.Second {
+		return nil, fmt.Errorf("gaebolg: IdleQueueTimeout is %v; it must be at least 1s, or negative to turn it off",
+			cfg.IdleQueueTimeout)
+	}
 	if cfg.WebSocketPath != "" && !strings.HasPrefix(cfg.WebSocketPath, "/") {
 		return nil, fmt.Errorf("gaebolg: WebSocketPath is %q; it must start with \"/\"", cfg.WebSocketPath)
 	}
@@ -169,6 +181,7 @@ func New(cfg Config) (*Server, error) {
 	g := dispatch.NewGateway(dispatch.Options{
 		MaxPendingBytes:    cfg.MaxPendingBytes,
 		ResumePendingBytes: cfg.ResumePendingBytes,
+		IdleTimeout:        cfg.IdleQueueTimeout,
 	})
 	h := stomp.NewHandler(stomp.Options{
 		MaxFrameSize:     cfg.MaxFrameSize,

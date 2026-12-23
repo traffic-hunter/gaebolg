@@ -21,7 +21,6 @@ import (
 	"log/slog"
 	"time"
 
-	"github.com/traffic-hunter/gaebolg/internal/dispatch"
 	"github.com/traffic-hunter/gaebolg/internal/stomp"
 )
 
@@ -125,10 +124,9 @@ func (s *Server) updateSettings(change func(*Settings), attrs ...any) (Settings,
 		HeartbeatReceive: next.HeartbeatReceive,
 		MaxSubscriptions: next.MaxSubscriptions,
 	})
-	s.gateway.SetOptions(dispatch.Options{
-		MaxPendingBytes:    next.MaxPendingBytes,
-		ResumePendingBytes: next.ResumePendingBytes,
-	})
+	opts := s.gateway.Options() // for what Settings does not hold
+	opts.MaxPendingBytes, opts.ResumePendingBytes = next.MaxPendingBytes, next.ResumePendingBytes
+	s.gateway.SetOptions(opts)
 	now := s.settings()
 	now.LogLevel = next.LogLevel
 	// Logged at the level before the change, so a move to error does not hide its own line.

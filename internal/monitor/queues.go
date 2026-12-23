@@ -21,8 +21,8 @@ import (
 	"net/http"
 )
 
-// ErrNoQueue is returned by Source.PurgeQueue for a destination that has no subscribers.
-var ErrNoQueue = errors.New("the destination has no subscribers, so no queue")
+// ErrNoQueue is returned by Source.PurgeQueue for a destination that has no queue.
+var ErrNoQueue = errors.New("the destination has no queue")
 
 // QueuePolicy is how the queue of one destination takes messages. A PATCH names the
 // fields it changes.

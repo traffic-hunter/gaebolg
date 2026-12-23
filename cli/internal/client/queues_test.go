@@ -141,11 +141,11 @@ func TestQueueChangesCheckTheirArguments(t *testing.T) {
 }
 
 func TestPurgeQueueReportsNoQueue(t *testing.T) {
-	srv, _ := record(t, http.StatusNotFound, `{"error":"the destination has no subscribers, so no queue"}`)
+	srv, _ := record(t, http.StatusNotFound, `{"error":"the destination has no queue"}`)
 
 	_, err := New(srv.URL, "", time.Second).PurgeQueue(context.Background(), "", "/orders")
 	var se *StatusError
-	if !errors.As(err, &se) || se.Code != http.StatusNotFound || se.Reason != "the destination has no subscribers, so no queue" {
+	if !errors.As(err, &se) || se.Code != http.StatusNotFound || se.Reason != "the destination has no queue" {
 		t.Errorf("error %v, want 404 with the server's reason", err)
 	}
 }

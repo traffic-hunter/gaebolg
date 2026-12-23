@@ -15,16 +15,24 @@
 package dispatch
 
 import (
+	"errors"
 	"slices"
 	"sync"
+	"time"
 )
+
+// errQueueGone is returned by push for a queue that is closed. The Gateway no longer has
+// it, so a Dispatch looks for the queue of the destination again.
+var errQueueGone = errors.New("dispatch: queue gone")
 
 // queue holds the messages dispatched to one route and delivers them in order from a
 // goroutine of its own, so a slow subscriber holds up only its own destination. It lives
-// while the route has subscribers.
+// while the route has subscribers, but one that only patterns subscribe to goes once it
+// has been empty for idleTimeout.
 type queue struct {
-	r      route
-	counts *counters // of the Gateway
+	r           route
+	counts      *counters     // of the Gateway
+	idleTimeout time.Duration // negative is no limit
 
 	mu           sync.Mutex // guards the fields below
 	paused       bool
@@ -43,10 +51,11 @@ type queue struct {
 	done chan struct{} // closed by close
 }
 
-func newQueue(r route, p Policy, counts *counters) *queue {
+func newQueue(r route, p Policy, idleTimeout time.Duration, counts *counters) *queue {
 	return &queue{
 		r:           r,
 		counts:      counts,
+		idleTimeout: idleTimeout,
 		paused:      p.Paused,
 		maxBytes:    p.MaxPendingBytes,
 		resumeBytes: p.ResumePendingBytes,
@@ -55,14 +64,13 @@ func newQueue(r route, p Policy, counts *counters) *queue {
 	}
 }
 
-// push adds m to the queue, or returns ErrMessageTooLarge, ErrPaused or ErrQueueFull. A
-// queue that is closed drops m: its last subscriber is gone.
+// push adds m to the queue, or returns ErrMessageTooLarge, ErrPaused or ErrQueueFull, or
+// errQueueGone when the queue is closed.
 func (q *queue) push(m Message) error {
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
-		q.counts.dropped.Add(1)
-		return nil
+		return errQueueGone
 	}
 	if q.maxBytes > 0 && len(m.Body) > q.maxBytes {
 		q.mu.Unlock()
@@ -173,12 +181,42 @@ func (q *queue) close() {
 	close(q.done)
 }
 
-// run delivers the queued messages until the queue is closed.
-func (q *queue) run() {
+// closeIdle closes the queue if it holds no message and only patterns subscribe to it, and
+// reports whether it did. No push can add a message in between, so none is lost.
+func (q *queue) closeIdle() bool {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	if q.closed || q.messages > 0 {
+		return false
+	}
+	for _, sub := range q.subs {
+		if sub.r == q.r {
+			return false
+		}
+	}
+	q.closed = true
+	close(q.done)
+	return true
+}
+
+// run delivers the queued messages until the queue is closed. It calls idle whenever the
+// queue has had nothing to deliver for idleTimeout.
+func (q *queue) run(idle func(*queue)) {
+	var timer *time.Timer
+	var expired <-chan time.Time // stays nil, which is never ready, without a timeout
+	if q.idleTimeout > 0 {
+		timer = time.NewTimer(q.idleTimeout)
+		defer timer.Stop()
+		expired = timer.C
+	}
 	for {
 		select {
 		case <-q.done:
 			return
+		case <-expired:
+			idle(q)
+			timer.Reset(q.idleTimeout)
+			continue
 		case <-q.wake:
 		}
 
@@ -207,6 +245,9 @@ func (q *queue) run() {
 				}
 			}
 			q.release(len(m.Body))
+		}
+		if timer != nil {
+			timer.Reset(q.idleTimeout)
 		}
 	}
 }
