@@ -43,7 +43,8 @@ stomp:
 
 dispatch:
   # The most message bytes, bodies and the headers passed on with them, the
-  # queue of one destination holds before SEND is refused. 0 is no limit.
+  # queue of one destination holds. A SEND to a full queue waits up to a second
+  # for room, and then its message is dropped. 0 is no limit.
   max-pending-bytes: 0
   # A queue that ran full refuses SEND until it falls to this many bytes. 0 is
   # 3/4 of max-pending-bytes.
