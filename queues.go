@@ -32,8 +32,8 @@ var ErrNoQueue = errors.New("gaebolg: the destination has no queue")
 // it a policy of its own, and keeps that policy until [Server.ResetQueue], even while it
 // has no subscribers. Its limits read as those of Settings.
 type QueuePolicy struct {
-	// Paused refuses every message sent to the destination, and the client gets an ERROR
-	// frame. What the queue holds is still delivered.
+	// Paused drops every message sent to the destination. The client stays connected but
+	// gets no receipt. What the queue holds is still delivered.
 	Paused             bool
 	MaxPendingBytes    int
 	ResumePendingBytes int

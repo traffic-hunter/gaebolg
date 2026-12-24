@@ -34,6 +34,10 @@ const fullQueueWait = time.Second
 // Every SEND gets a message-id, which the receipt or the ERROR frame for it carries, so
 // the sender can find its message in the server's log. The receipt of a SEND to a pattern
 // also tells how many queues took the message and how many refused it.
+//
+// A message that only full or paused queues refuse is dropped. The client did nothing wrong,
+// so it stays connected, which rules out an ERROR frame. It gets no receipt either, since a
+// client reads one as success.
 func (s *session) handleSend(f Frame) {
 	s.sent++
 	id := messageID(s.id, time.Now(), s.sent)
@@ -85,31 +89,73 @@ func senderHeaders(f Frame) []dispatch.Header {
 	return own
 }
 
-// sendFailed answers a SEND that Gateway.Dispatch refused with the ERROR frame for err.
+// sendFailed answers a SEND that the Gateway refused with err: with an ERROR frame, unless
+// the refusal passes by itself.
 func (s *session) sendFailed(f Frame, id string, err error, group, destination string) {
 	if strings.TrimSpace(group) == "" {
 		group = dispatch.DefaultGroup
 	}
-	refused := func(code errorCode, reason string) {
-		s.rejectSend(f, id, code, fmt.Sprintf(
-			"Dispatcher queue refused the message. group=%s, destination=%s, reason=%s",
-			group, destination, reason))
-	}
 
 	switch {
+	case errors.Is(err, dispatch.ErrQueueFull):
+		s.drop(id, group, destination, "queue full")
+	case errors.Is(err, dispatch.ErrPaused):
+		s.drop(id, group, destination, "queue paused")
 	case errors.Is(err, dispatch.ErrInvalidGroup):
 		s.rejectSend(f, id, codeInvalidSend, "Invalid group name: "+group)
 	case errors.Is(err, dispatch.ErrInvalidDestination):
 		s.rejectSend(f, id, codeInvalidSend, "Invalid routing key: "+destination)
-	case errors.Is(err, dispatch.ErrQueueFull):
-		refused(codeQueueFull, "FULL")
-	case errors.Is(err, dispatch.ErrPaused):
-		refused(codeQueuePaused, "PAUSED")
 	case errors.Is(err, dispatch.ErrMessageTooLarge):
-		refused(codeMessageTooLarge, "TOO_LARGE")
+		s.rejectSend(f, id, codeMessageTooLarge, fmt.Sprintf(
+			"Dispatcher queue refused the message. group=%s, destination=%s, reason=TOO_LARGE",
+			group, destination))
 	default:
 		s.rejectSend(f, id, codeDispatchFailed, "Failed to dispatch inbound SEND frame.")
 	}
+}
+
+// dropWarningInterval is the least time between two warnings of a session about messages it
+// dropped, so a full queue does not fill the log.
+const dropWarningInterval = 10 * time.Second
+
+// dropWarning counts the messages a session dropped since it last warned of them.
+type dropWarning struct {
+	count  int
+	last   time.Time // of the last warning
+	latest []any     // log attributes of the last message dropped
+}
+
+// add counts a message dropped at now. It returns how many to warn of now, or 0 when the
+// last warning is too recent.
+func (d *dropWarning) add(now time.Time) int {
+	d.count++
+	if !d.last.IsZero() && now.Sub(d.last) < dropWarningInterval {
+		return 0
+	}
+	n := d.count
+	d.count, d.last = 0, now
+	return n
+}
+
+// drop logs that the message with the id id reached no queue, for a reason that passes.
+func (s *session) drop(id, group, destination, reason string) {
+	s.drops.latest = []any{"group", group, "destination", destination, "reason", reason}
+	s.log.Debug("dropped a message", append([]any{"message-id", id}, s.drops.latest...)...)
+	if n := s.drops.add(time.Now()); n > 0 {
+		s.logDropped(n)
+	}
+}
+
+// warnDropped warns of the messages dropped since the last warning, as the session ends.
+func (s *session) warnDropped() {
+	if s.drops.count > 0 {
+		s.logDropped(s.drops.count)
+	}
+}
+
+// logDropped warns of n messages. It names the destination of the last one.
+func (s *session) logDropped(n int) {
+	s.log.Warn("dropped messages from the client", append([]any{"messages", n}, s.drops.latest...)...)
 }
 
 // rejectSend answers the SEND f, whose message has the id id, with the ERROR frame for

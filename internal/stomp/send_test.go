@@ -267,10 +267,12 @@ func TestSendToFullQueue(t *testing.T) {
 		t.Fatal("Deliver was not called")
 	}
 
-	c.write("SEND\ndestination:/orders\n\nx\x00")
-	f := c.expectError("1000 Queue full",
-		"Dispatcher queue refused the message. group=default, destination=/orders, reason=FULL")
-	checkMessageID(t, f, session, 2)
+	c.write("SEND\ndestination:/orders\nreceipt:s-2\n\nx\x00") // waits, and is dropped
+	c.write("SEND\ndestination:/payments\nreceipt:s-3\n\nx\x00")
+	checkMessageID(t, c.expectReceipt("s-3"), session, 3)
+	if n := g.Stats().RefusedFull; n != 1 {
+		t.Errorf("counted %d messages refused, want 1", n)
+	}
 }
 
 func TestSendWaitsForAFullQueue(t *testing.T) {
@@ -301,10 +303,87 @@ func TestSendToPausedDestination(t *testing.T) {
 	c := dial(t, addr)
 	session := connectAs(c)
 
+	// The sender stays connected, and a receipt that does not come says the message is lost.
 	c.write("SEND\ndestination:/orders\ngroup:teamA\n\nhello\x00")
-	f := c.expectError("1001 Queue paused",
-		"Dispatcher queue refused the message. group=teamA, destination=/orders, reason=PAUSED")
-	checkMessageID(t, f, session, 1)
+	c.write("SEND\ndestination:/orders\ngroup:teamA\nreceipt:s-2\n\nhello\x00")
+	c.write("SEND\ndestination:/orders\nreceipt:s-3\n\nhello\x00")
+	checkMessageID(t, c.expectReceipt("s-3"), session, 3)
+
+	if _, _, err := g.SetPolicy("teamA", "/orders", func(p *dispatch.Policy) error {
+		p.Paused = false
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	c.write("SEND\ndestination:/orders\ngroup:teamA\nreceipt:s-4\n\nhello\x00")
+	checkMessageID(t, c.expectReceipt("s-4"), session, 4)
+}
+
+func TestDroppedSendsAreLogged(t *testing.T) {
+	var logged lockedBuilder
+	addr, g := startGateway(t,
+		Options{Logger: slog.New(slog.NewTextHandler(&logged, &slog.HandlerOptions{Level: slog.LevelDebug}))},
+		dispatch.Options{})
+	if _, _, err := g.SetPolicy("", "/orders", func(p *dispatch.Policy) error {
+		p.Paused = true
+		return nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+
+	c := dial(t, addr)
+	session := connectAs(c)
+	for range 3 {
+		c.write("SEND\ndestination:/orders\n\nhello\x00")
+	}
+	c.write("DISCONNECT\n\n\x00")
+	c.expectClosed()
+
+	// The first is warned of at once, and the others when the session ends.
+	for deadline := time.Now().Add(time.Second); strings.Count(logged.String(), "level=WARN") < 2; {
+		if time.Now().After(deadline) {
+			t.Fatalf("the log has no second warning:\n%s", logged.String())
+		}
+		time.Sleep(time.Millisecond)
+	}
+	var warnings []string
+	debug := 0
+	for line := range strings.Lines(logged.String()) {
+		switch {
+		case strings.Contains(line, "level=WARN"):
+			warnings = append(warnings, line)
+		case strings.Contains(line, "dropped a message") && strings.Contains(line, "message-id=G-"+session):
+			debug++
+		}
+	}
+	for i, want := range []string{"messages=1 ", "messages=2 "} {
+		if w := warnings[i]; !strings.Contains(w, want) || !strings.Contains(w, "destination=/orders") ||
+			!strings.Contains(w, "group=default") || !strings.Contains(w, "queue paused") {
+			t.Errorf("warning %d is %q, want %q with the group, the destination and the reason", i, w, want)
+		}
+	}
+	if debug != 3 {
+		t.Errorf("%d dropped messages are logged by their message-id, want 3:\n%s", debug, logged.String())
+	}
+}
+
+func TestDropWarningsAreSpacedOut(t *testing.T) {
+	var d dropWarning
+	start := time.Now()
+	for _, tc := range []struct {
+		after time.Duration
+		want  int
+	}{
+		{0, 1}, {time.Second, 0}, {9 * time.Second, 0}, {10 * time.Second, 3}, {11 * time.Second, 0},
+		{30 * time.Second, 2}, {31 * time.Second, 0},
+	} {
+		if got := d.add(start.Add(tc.after)); got != tc.want {
+			t.Errorf("a message dropped after %v: warn of %d, want %d", tc.after, got, tc.want)
+		}
+	}
+	if d.count != 1 {
+		t.Errorf("%d messages are left to warn of, want 1", d.count)
+	}
 }
 
 func TestSendAfterGatewayClosed(t *testing.T) {

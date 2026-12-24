@@ -24,9 +24,6 @@ type errorCode struct {
 }
 
 var (
-	// The reasons a destination queue refuses a message.
-	codeQueueFull       = errorCode{1000, "Queue full"}
-	codeQueuePaused     = errorCode{1001, "Queue paused"}
 	codeMessageTooLarge = errorCode{1002, "Message too large"}
 
 	codeNotConnected         = errorCode{2000, "Not connected"}

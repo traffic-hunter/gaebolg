@@ -34,6 +34,7 @@ type session struct {
 	id     string // names the session in its log lines, CONNECTED and message-ids
 	log    *slog.Logger
 	sent   uint64 // SEND frames read so far; numbers the message-ids
+	drops  dropWarning
 
 	connected    bool          // CONNECT was accepted
 	closed       bool          // the session is over and the read loop must stop

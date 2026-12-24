@@ -186,6 +186,21 @@ func TestPatternSendFailsWhenEveryQueueRefusesIt(t *testing.T) {
 	}
 }
 
+// A message that is too large for some queues may still reach the others later, so the error
+// that passes is the one to report.
+func TestPatternSendReportsARefusalThatPasses(t *testing.T) {
+	g := NewGateway(Options{})
+	for _, destination := range []string{"/orders/a", "/orders/b", "/orders/c"} {
+		subscribe(t, g, "", destination, newRecorder())
+		setPolicy(t, g, destination, limit(10, 5))
+	}
+	m := Message{Destination: "/orders/*", Body: make([]byte, 11)}
+	wantDispatchError(t, g, m, ErrMessageTooLarge)
+
+	setPolicy(t, g, "/orders/b", func(p *Policy) { *p = Policy{Paused: true} })
+	wantDispatchError(t, g, m, ErrPaused)
+}
+
 func TestFanoutCountsTheQueues(t *testing.T) {
 	g := NewGateway(Options{})
 	subscribe(t, g, "", "/orders/a", newRecorder())

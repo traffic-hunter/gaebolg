@@ -301,7 +301,7 @@ type Fanout struct {
 //
 // A pattern destination sends m to the queue of every destination it matches, with the
 // Destination of each. It returns an error only when every one of those queues refuses
-// m, and then that of one of them.
+// m, and then ErrMessageTooLarge only when m is too large for all of them.
 func (g *Gateway) Dispatch(m Message) error {
 	_, err := g.DispatchFanout(m, 0)
 	return err
@@ -384,7 +384,7 @@ func (g *Gateway) dispatchPattern(r route, m Message, wait *patience) (Fanout, e
 		return Fanout{}, ErrClosed
 	}
 	var f Fanout
-	var first error
+	var refusal error
 	count := func(err error) {
 		if err == errQueueGone {
 			return // as if it had gone before the search
@@ -393,8 +393,8 @@ func (g *Gateway) dispatchPattern(r route, m Message, wait *patience) (Fanout, e
 		one := fanoutOf(err)
 		f.Queued += one.Queued
 		f.Refused += one.Refused
-		if err != nil && first == nil {
-			first = err
+		if err != nil && (refusal == nil || refusal == ErrMessageTooLarge) {
+			refusal = err
 		}
 	}
 	var full []*queue
@@ -417,7 +417,7 @@ func (g *Gateway) dispatchPattern(r route, m Message, wait *patience) (Fanout, e
 	if f.Refused == 0 {
 		g.counts.dropped.Add(1)
 	}
-	return f, first
+	return f, refusal
 }
 
 // fanoutOf is the Fanout of a push to one queue that returned err.
