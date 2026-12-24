@@ -22,6 +22,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"crypto/x509/pkix"
+	"encoding/json"
 	"errors"
 	"io"
 	"log/slog"
@@ -263,7 +264,7 @@ func TestListenAndServe(t *testing.T) {
 	served := make(chan error, 1)
 	go func() { served <- srv.ListenAndServe() }()
 
-	// ListenAndServe gives no sign that it is listening, so dial until it answers.
+	// The server takes a moment to listen, so dial until it answers.
 	var conn net.Conn
 	for range 100 {
 		if conn, err = net.Dial("tcp", addr); err == nil {
@@ -295,6 +296,82 @@ func TestListenAndServeReportsABadAddress(t *testing.T) {
 	}
 	if err := srv.ListenAndServe(); err == nil || errors.Is(err, ErrServerClosed) {
 		t.Errorf("ListenAndServe returned %v, want an error about the address", err)
+	}
+}
+
+func TestListenAndServeLogsTheAddressesItListensOn(t *testing.T) {
+	r, w := io.Pipe()
+	srv, err := New(Config{
+		Addr:          "127.0.0.1:0",
+		WebSocketPath: "/stomp",
+		MonitorAddr:   "127.0.0.1:0",
+		MonitorToken:  "s3cret",
+		Logger:        slog.New(slog.NewJSONHandler(w, nil)),
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- srv.ListenAndServe() }()
+
+	var line struct {
+		Msg           string `json:"msg"`
+		Addr          string `json:"addr"`
+		WebSocketPath string `json:"websocket-path"`
+		TLS           bool   `json:"tls"`
+		Auth          bool   `json:"auth"`
+		Monitor       string `json:"monitor"`
+	}
+	if err := json.NewDecoder(r).Decode(&line); err != nil {
+		t.Fatal(err)
+	}
+	go io.Copy(io.Discard, r)
+
+	if line.Msg != "listening" || line.WebSocketPath != "/stomp" || line.TLS || line.Auth {
+		t.Errorf("logged %+v", line)
+	}
+	// Both ports are the ones the system chose, and both answer.
+	for _, addr := range []string{line.Addr, line.Monitor} {
+		conn, err := net.Dial("tcp", addr)
+		if err != nil {
+			t.Errorf("could not connect to the address in the log: %v", err)
+			continue
+		}
+		conn.Close()
+	}
+
+	shutdown(t, srv)
+	if err := <-served; err != ErrServerClosed {
+		t.Errorf("ListenAndServe returned %v, want ErrServerClosed", err)
+	}
+}
+
+func TestListenAndServeOnATakenPortDoesNotSayItListens(t *testing.T) {
+	taken, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer taken.Close()
+	addr := taken.Addr().String()
+
+	for name, cfg := range map[string]Config{
+		"the server's port":  {Addr: addr},
+		"the monitor's port": {Addr: "127.0.0.1:0", MonitorAddr: addr, MonitorToken: "s3cret"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var logged strings.Builder
+			cfg.Logger = slog.New(slog.NewTextHandler(&logged, nil))
+			srv, err := New(cfg)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := srv.ListenAndServe(); err == nil || errors.Is(err, ErrServerClosed) {
+				t.Errorf("ListenAndServe returned %v, want an error about the port", err)
+			}
+			if strings.Contains(logged.String(), "listening") {
+				t.Errorf("the log says the server listens:\n%s", logged.String())
+			}
+		})
 	}
 }
 
