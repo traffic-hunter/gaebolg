@@ -29,12 +29,12 @@ func TestFrameAppendTo(t *testing.T) {
 				Headers: []Header{{"destination", "/queue/orders"}},
 				Body:    []byte("hello"),
 			},
-			want: "SEND\r\ndestination:/queue/orders\r\n\r\nhello\x00",
+			want: "SEND\ndestination:/queue/orders\n\nhello\x00",
 		},
 		{
 			name:  "no headers and no body",
 			frame: Frame{Command: Disconnect},
-			want:  "DISCONNECT\r\n\r\n\x00",
+			want:  "DISCONNECT\n\n\x00",
 		},
 		{
 			name: "headers keep their order",
@@ -46,7 +46,7 @@ func TestFrameAppendTo(t *testing.T) {
 					{"destination", "/queue/orders"},
 				},
 			},
-			want: "MESSAGE\r\nsubscription:sub-0\r\nmessage-id:7\r\ndestination:/queue/orders\r\n\r\n\x00",
+			want: "MESSAGE\nsubscription:sub-0\nmessage-id:7\ndestination:/queue/orders\n\n\x00",
 		},
 		{
 			name: "header values are escaped",
@@ -54,7 +54,7 @@ func TestFrameAppendTo(t *testing.T) {
 				Command: Error,
 				Headers: []Header{{"message", "not found: /queue/a\nsecond line"}},
 			},
-			want: "ERROR\r\nmessage:not found\\c /queue/a\\nsecond line\r\n\r\n\x00",
+			want: "ERROR\nmessage:not found\\c /queue/a\\nsecond line\n\n\x00",
 		},
 		{
 			name: "header names are escaped",
@@ -62,7 +62,7 @@ func TestFrameAppendTo(t *testing.T) {
 				Command: Message,
 				Headers: []Header{{"x\nmessage-id:forged", "1"}},
 			},
-			want: "MESSAGE\r\nx\\nmessage-id\\cforged:1\r\n\r\n\x00",
+			want: "MESSAGE\nx\\nmessage-id\\cforged:1\n\n\x00",
 		},
 		{
 			name: "CONNECTED header values are not escaped",
@@ -70,7 +70,7 @@ func TestFrameAppendTo(t *testing.T) {
 				Command: Connected,
 				Headers: []Header{{"version", "1.2"}, {"session", `a:b\c`}},
 			},
-			want: "CONNECTED\r\nversion:1.2\r\nsession:a:b\\c\r\n\r\n\x00",
+			want: "CONNECTED\nversion:1.2\nsession:a:b\\c\n\n\x00",
 		},
 		{
 			name: "CONNECT header values are not escaped",
@@ -78,7 +78,7 @@ func TestFrameAppendTo(t *testing.T) {
 				Command: Connect,
 				Headers: []Header{{"passcode", `p:w\d`}},
 			},
-			want: "CONNECT\r\npasscode:p:w\\d\r\n\r\n\x00",
+			want: "CONNECT\npasscode:p:w\\d\n\n\x00",
 		},
 		{
 			name: "an empty header value",
@@ -86,7 +86,7 @@ func TestFrameAppendTo(t *testing.T) {
 				Command: Send,
 				Headers: []Header{{"receipt", ""}},
 			},
-			want: "SEND\r\nreceipt:\r\n\r\n\x00",
+			want: "SEND\nreceipt:\n\n\x00",
 		},
 		{
 			name: "the body is written as it is",
@@ -95,7 +95,7 @@ func TestFrameAppendTo(t *testing.T) {
 				Headers: []Header{{"content-length", "7"}},
 				Body:    []byte("a\x00b:\\\r\n"),
 			},
-			want: "MESSAGE\r\ncontent-length:7\r\n\r\na\x00b:\\\r\n\x00",
+			want: "MESSAGE\ncontent-length:7\n\na\x00b:\\\r\n\x00",
 		},
 		{
 			name:  "a heartbeat is one line feed",
@@ -118,7 +118,7 @@ func TestFrameAppendToKeepsWhatIsAlreadyThere(t *testing.T) {
 	buf := first.AppendTo(nil)
 	buf = second.AppendTo(buf)
 
-	want := "SEND\r\ndestination:/queue/a\r\n\r\n1\x00" + "DISCONNECT\r\n\r\n\x00"
+	want := "SEND\ndestination:/queue/a\n\n1\x00" + "DISCONNECT\n\n\x00"
 	if got := string(buf); got != want {
 		t.Fatalf("got  %q\nwant %q", got, want)
 	}

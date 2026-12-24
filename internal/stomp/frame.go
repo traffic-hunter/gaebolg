@@ -103,13 +103,15 @@ func (f Frame) Header(name HeaderName) (string, bool) {
 }
 
 // AppendTo appends the wire form of f to dst and returns the extended slice.
+// Lines end with a line feed alone. STOMP 1.2 allows a carriage return before it, but some
+// clients fail when the two arrive in separate reads.
 func (f Frame) AppendTo(dst []byte) []byte {
 	if f.Command == Heartbeat {
 		return append(dst, '\n')
 	}
 
 	dst = append(dst, f.Command...)
-	dst = append(dst, "\r\n"...)
+	dst = append(dst, '\n')
 
 	escape := f.Command != Connect && f.Command != Connected
 	for _, h := range f.Headers {
@@ -123,10 +125,10 @@ func (f Frame) AppendTo(dst []byte) []byte {
 			dst = append(dst, h.Value...)
 		}
 
-		dst = append(dst, "\r\n"...)
+		dst = append(dst, '\n')
 	}
 
-	dst = append(dst, "\r\n"...)
+	dst = append(dst, '\n')
 	dst = append(dst, f.Body...)
 	return append(dst, 0)
 }
