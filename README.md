@@ -92,8 +92,8 @@ And send in another. The first one prints a MESSAGE frame with `hello`:
 ### Settings
 
 A settings file changes the defaults, switches from TCP to WebSocket, and turns
-on TLS, a [login](#login), and the [monitor](#monitoring), which are off
-otherwise. [`gaebolg.example.yml`](gaebolg.example.yml), which is in the
+on TLS, a [login](docs/login.md), and the [monitor](docs/monitoring.md), which
+are off otherwise. [`gaebolg.example.yml`](gaebolg.example.yml), which is in the
 server's archives too, lists every setting. Copy it, change what you need, and
 start the server with it:
 
@@ -146,172 +146,25 @@ exactly-once delivery are planned; see the [roadmap](ROADMAP.md).
   `receipt`, `ack`, and `message-id`, are not passed on, and neither are `login`
   and `passcode`.
 
-## Destinations
+## Documentation
 
-A destination is one to eight segments, each a `/` followed by letters,
-digits, `_`, `-`, or `.`, such as `/orders/created` or `/topic/price.stock`,
-and at most 256 bytes in all. Only `/` separates segments: a dot is a character
-like any other. The limits keep the cost of routing one message small. The
-`group` header of SUBSCRIBE and SEND puts it in a group named with up to 64
-letters, digits, `_`, or `-`; without the header it is in the group `default`.
-A message never leaves its group.
+- [Destinations](docs/destinations.md): names, groups, and the `*` and `**`
+  patterns
+- [Full and Paused Queues](docs/full-and-paused-queues.md): when a message is
+  dropped, and what its sender sees
+- [Login](docs/login.md): let in only clients with the right login and passcode
+- [Monitoring](docs/monitoring.md): watch and change a running server over HTTP
+  or with `gaebolg-cli`
+- [`gaebolg.example.yml`](gaebolg.example.yml): every setting and its default
 
-A segment of `*` or `**` makes the destination a pattern. `*` matches exactly
-one segment, and `**` matches zero or more. Either may stand anywhere and more
-than once, but always as a whole segment: `/orders/ord*` is not a destination.
-A wildcard counts toward the eight segments, though `**` matches destinations
-of any depth up to the limit.
+About the project:
 
-| Pattern        | Matches                                     | Does not match           |
-| -------------- | ------------------------------------------- | ------------------------ |
-| `/orders/*`    | `/orders/a`, `/orders/b`                    | `/orders`, `/orders/a/x` |
-| `/orders/**`   | `/orders`, `/orders/a`, `/orders/a/x`       | `/payments`              |
-| `/*`           | `/orders`, `/payments`                      | `/orders/a`              |
-| `/**`          | every destination of the group              |                          |
-| `/queue/**/ee` | `/queue/ee`, `/queue/a/ee`, `/queue/a/b/ee` | `/queue/a/ee/x`          |
-
-A SUBSCRIBE to a pattern gets the messages of every destination it matches,
-including destinations first used after it subscribed. Each MESSAGE frame names
-the destination the message was sent to, not the pattern.
-
-A SEND to a pattern reaches every matching destination that has a queue at
-that moment: one with a subscriber of its own, or one a pattern subscription
-matched when a message was last sent to it. A queue of the second kind is
-dropped once it has been empty for 60 seconds, so destinations that are used
-once do not fill the memory, and the next message to the destination makes a
-new one. `dispatch.idle-queue-timeout` in the settings file changes the time
-or turns this off. Each subscriber gets the message with
-its own destination and the same `message-id`. The receipt also tells how many
-queues took the message and how many refused it, such as a paused one:
-
-```text
-RECEIPT
-receipt-id:s-1
-message-id:G-K7Q2M4X9PAB3C-20261220061530123-7
-queued:2
-refused:1
-```
-
-A pattern that matches no queue drops the message, and the receipt says
-`queued:0`. When every queue refused it, the SEND is answered like one to a
-single destination that refuses it, as the next section describes. Pausing,
-limiting, resetting, or purging a queue names one destination, never a pattern.
-
-## Full and Paused Queues
-
-A queue has no byte limit unless `dispatch.max-pending-bytes` or the policy of
-its destination sets one, and a destination can be paused while the server
-runs. Neither is the sender's fault, so neither closes its connection:
-
-| The SEND goes to                     | What happens                                                  | Connection |
-| ------------------------------------ | ------------------------------------------------------------- | ---------- |
-| a full queue                         | it waits up to a second for room, then the message is dropped | stays open |
-| a paused destination                 | the message is dropped at once                                | stays open |
-| a queue with a limit below its size  | ERROR code `1002`                                             | is closed  |
-
-A dropped message gets no RECEIPT, because clients read one as success. A
-sender that has to know asks for a receipt and treats one that does not come as
-a failure. While a SEND waits, the server reads nothing more from that
-connection, which slows the sender down to what the queue can take. Other
-connections go on.
-
-The monitor counts the dropped messages as refused. The server logs a warning
-with their number, at most every 10 seconds for each connection, and at debug
-level the `message-id` of each.
-
-## Login
-
-Every client may connect unless the server has a login and a passcode. With
-them, a client must send both in the `login` and `passcode` headers of its
-CONNECT frame, over TCP and WebSocket alike. Any other client gets the ERROR
-code `2004`, and its connection is closed.
-
-The server reads them from its environment, so a secret store or an
-orchestrator can hand them over:
-
-```bash
-GAEBOLG_AUTH_LOGIN=app GAEBOLG_AUTH_PASSCODE=<passcode> gaebolg
-```
-
-They can also stand in the settings file. A variable wins over its key, so the
-login can stay in the file while the passcode comes from the environment:
-
-| Variable                | Key in the settings file |
-| ----------------------- | ------------------------ |
-| `GAEBOLG_AUTH_LOGIN`    | `auth.login`             |
-| `GAEBOLG_AUTH_PASSCODE` | `auth.passcode`          |
-| `GAEBOLG_MONITOR_TOKEN` | `monitor.token`          |
-
-The server does not start with only one of the login and the passcode, or with
-a variable that is set but empty, so a secret that did not arrive never leaves
-it open. It reads all three once, at start. The monitor token is read only when
-the settings file has a `monitor:` block.
-
-There is one login for the whole server, and it gives access to every
-destination. A Go program that embeds the server can check logins in its own
-way with `Config.Authenticate`. STOMP sends the passcode as plain text, so use
-TLS wherever the network is not trusted.
-
-## Monitoring
-
-With a `monitor:` block in the settings, the server also serves its state as
-JSON over HTTP, on `127.0.0.1:7777` unless the block names another address. In
-a container it has to, such as `:7777`, to be reached from outside:
-
-```bash
-curl -H "Authorization: Bearer <token>" http://127.0.0.1:7777/monitor/snapshot
-```
-
-With a token, the monitor also changes some settings of the running server:
-the log level, which changes at once, and the limits for the connections and
-queues made after the change. The server holds the change in memory only, so a
-restart goes back to the settings file. Without a token, the monitor only
-reads.
-
-```bash
-curl -X PATCH -H "Authorization: Bearer <token>" \
-  -d '{"log":{"level":"debug"},"stomp":{"maxSubscriptions":500}}' \
-  http://127.0.0.1:7777/monitor/settings
-```
-
-The token also changes the queue of one destination, named by `destination`
-and, outside the default group, `group`. A PATCH pauses or resumes it or gives
-it byte limits of its own, a DELETE puts it back on the settings, and a POST to
-`/monitor/queues/purge` drops the messages it still holds. A paused
-destination drops every message sent to it, while its queue still delivers what
-it holds. These changes are held in memory too.
-
-```bash
-curl -X PATCH -H "Authorization: Bearer <token>" \
-  -d '{"paused":true,"maxPendingBytes":65536}' \
-  'http://127.0.0.1:7777/monitor/queues?destination=/orders&group=team-a'
-curl -X POST -H "Authorization: Bearer <token>" \
-  'http://127.0.0.1:7777/monitor/queues/purge?destination=/orders&group=team-a'
-```
-
-`gaebolg-cli` shows the same state in a terminal:
-
-```bash
-export GAEBOLG_MONITOR_TOKEN=<token>
-gaebolg-cli                       # menu: dashboard, queues, settings
-gaebolg-cli monitor --view queues # dashboard, refreshed every second
-gaebolg-cli queue list --group default
-gaebolg-cli queue pause /orders --group team-a
-gaebolg-cli queue limit /orders --max-pending-bytes 65536
-gaebolg-cli queue purge /orders --yes
-gaebolg-cli settings set --log-level debug --max-subscriptions 500
-```
-
-The dashboard has three views: `overview` (connections, sessions, message
-counts with their rate per second, ERROR frames sent, queues), `queues`, and
-`runtime` (goroutines, heap, GC). `--addr` points the tool at a monitor other
-than `127.0.0.1:7777`, `--once` prints one snapshot and exits, and
-`gaebolg-cli --help` lists every flag. `settings` shows the settings that can
-change, and `settings set` changes those whose flags are given. `queue pause`,
-`resume`, `limit`, `reset`, and `purge` change one queue; `purge` asks before
-it drops anything, or needs `--yes` outside a terminal. The token can
-also be given with `--token`, though the environment keeps it out of the
-process list.
+- [Contributing](CONTRIBUTING.md), with how to build and test Gaebolg
+- [Roadmap](ROADMAP.md)
+- [Releasing](RELEASING.md)
+- [Maintainers](MAINTAINERS.md)
+- [Security Policy](SECURITY.md)
+- [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ## Support
 
@@ -319,35 +172,6 @@ process list.
   [GitHub Issues](https://github.com/traffic-hunter/gaebolg/issues).
 - Use an issue to discuss a proposed contribution before starting a large
   change.
-
-## Development
-
-Requirements:
-
-- Go 1.26+
-
-```bash
-go build ./...
-go test ./...
-(cd cli && go test ./...)
-```
-
-`gaebolg-cli` is a Go module of its own under [`cli/`](cli), so the server does
-not carry its dependencies.
-
-Run the server with the example settings, which hold the defaults:
-
-```bash
-go run ./cmd/gaebolg -config gaebolg.example.yml
-```
-
-Project policies and direction:
-
-- [Contributing](CONTRIBUTING.md)
-- [Roadmap](ROADMAP.md)
-- [Maintainers](MAINTAINERS.md)
-- [Security Policy](SECURITY.md)
-- [Code of Conduct](CODE_OF_CONDUCT.md)
 
 ## Contributors
 
