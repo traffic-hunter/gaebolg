@@ -25,6 +25,13 @@ import (
 	"time"
 )
 
+// How long Serve waits before it accepts again after an error that can pass. The wait doubles
+// with each error in a row.
+const (
+	minAcceptWait = 5 * time.Millisecond
+	maxAcceptWait = time.Second
+)
+
 // Options configures a Server. The zero value uses the defaults.
 type Options struct {
 	HighWatermark    int           // TrySend refuses above this many queued bytes (default 64 KiB)
@@ -83,7 +90,8 @@ func NewServer(h Handler, opts Options) *Server {
 }
 
 // Serve accepts connections on ln until ln fails or is closed,
-// and serves each connection in its own goroutine.
+// and serves each connection in its own goroutine. An error that can pass, such as too many
+// open files, does not end it: it waits a little and accepts again.
 func (s *Server) Serve(ln net.Listener) error {
 	s.mu.Lock()
 	if s.shuttingDown {
@@ -94,11 +102,23 @@ func (s *Server) Serve(ln net.Listener) error {
 	s.ln = ln
 	s.mu.Unlock()
 
+	var wait time.Duration // before the next Accept; zero unless the last one failed
 	for {
 		nc, err := ln.Accept()
+		if temporary(err) {
+			wait = min(max(2*wait, minAcceptWait), maxAcceptWait)
+			s.opts.Logger.Warn("could not accept a connection; trying again", "err", err, "wait", wait)
+
+			select {
+			case <-time.After(wait):
+			case <-s.ctx.Done(): // the listener is closed, so the next Accept ends the loop
+			}
+			continue
+		}
 		if err != nil {
 			return err
 		}
+		wait = 0
 
 		s.setSocketOption(nc)
 
@@ -113,6 +133,12 @@ func (s *Server) Serve(ln net.Listener) error {
 		}
 		go s.serveConn(c)
 	}
+}
+
+// temporary reports whether err, from Accept, can pass while the listener stays usable.
+func temporary(err error) bool {
+	var t interface{ Temporary() bool }
+	return errors.As(err, &t) && t.Temporary()
 }
 
 // Shutdown stops the server. It closes the listener, cancels the context
