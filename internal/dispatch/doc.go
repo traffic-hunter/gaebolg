@@ -49,7 +49,9 @@
 // matches that has one. A Policy names one destination, never a pattern.
 //
 // A destination takes the limits of [Options] until [Gateway.SetPolicy] gives it a
-// [Policy] of its own, which can also pause it: a paused destination refuses every
-// message, and its queue still delivers what it holds. The policy outlives the queue, and
-// stays until [Gateway.ResetPolicy]. [Gateway.Purge] drops what a queue holds.
+// [Policy] of its own, which can also pause it. A full queue refuses messages, though
+// [Gateway.DispatchFanout] can wait a while for room first. A paused destination refuses
+// every message at once, and its queue still delivers what it holds. The policy outlives
+// the queue, and stays until [Gateway.ResetPolicy]. [Gateway.Purge] drops what a queue
+// holds.
 package dispatch

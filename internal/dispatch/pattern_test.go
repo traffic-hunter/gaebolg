@@ -203,13 +203,13 @@ func TestFanoutCountsTheQueues(t *testing.T) {
 		{"/payments", Fanout{}},
 	}
 	for _, tc := range cases {
-		got, err := g.DispatchFanout(Message{Destination: tc.destination})
+		got, err := g.DispatchFanout(Message{Destination: tc.destination}, 0)
 		if err != nil || got != tc.want {
 			t.Errorf("DispatchFanout to %s = %+v, %v, want %+v, nil", tc.destination, got, err, tc.want)
 		}
 	}
 
-	got, err := g.DispatchFanout(Message{Destination: "/orders/c"})
+	got, err := g.DispatchFanout(Message{Destination: "/orders/c"}, 0)
 	if !errors.Is(err, ErrPaused) || got != (Fanout{Refused: 1}) {
 		t.Errorf("DispatchFanout to a paused queue = %+v, %v, want {Refused:1}, ErrPaused", got, err)
 	}

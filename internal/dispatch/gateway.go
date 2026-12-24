@@ -301,31 +301,35 @@ type Fanout struct {
 //
 // A pattern destination sends m to the queue of every destination it matches, with the
 // Destination of each. It returns an error only when every one of those queues refuses
-// m, and then the first.
+// m, and then that of one of them.
 func (g *Gateway) Dispatch(m Message) error {
-	_, err := g.DispatchFanout(m)
+	_, err := g.DispatchFanout(m, 0)
 	return err
 }
 
 // DispatchFanout is Dispatch that also tells how many queues took m and how many refused
-// it.
-func (g *Gateway) DispatchFanout(m Message) (Fanout, error) {
+// it, and that waits for room in full queues before it returns ErrQueueFull. It waits no
+// longer than wait in all, also for a pattern, which reaches the queues with room first.
+// Nothing else makes it wait: a pause can last for hours.
+func (g *Gateway) DispatchFanout(m Message, wait time.Duration) (Fanout, error) {
 	r, err := newRoute(m.Group, m.Destination)
 	if err != nil {
 		return Fanout{}, err
 	}
 	m.Group = r.group
 	g.counts.received.Add(1)
+	p := patience{limit: wait}
+	defer p.stop()
 	if IsPattern(r.destination) {
 		g.counts.patterns.Add(1)
-		return g.dispatchPattern(r, m)
+		return g.dispatchPattern(r, m, &p)
 	}
 
-	f, err := g.dispatchOne(r, m)
+	f, err := g.dispatchOne(r, m, &p)
 	for err == errQueueGone {
 		// The queue went between finding it and the push. It is out of the Gateway by now,
 		// so the next try finds a new one, or none.
-		f, err = g.dispatchOne(r, m)
+		f, err = g.dispatchOne(r, m, &p)
 	}
 	g.countRefused(err)
 	return f, err
@@ -333,7 +337,7 @@ func (g *Gateway) DispatchFanout(m Message) (Fanout, error) {
 
 // dispatchOne is DispatchFanout of m to the destination r. It returns errQueueGone when
 // the queue it found is closed before it takes m.
-func (g *Gateway) dispatchOne(r route, m Message) (Fanout, error) {
+func (g *Gateway) dispatchOne(r route, m Message, wait *patience) (Fanout, error) {
 	g.mu.Lock()
 	closed, q := g.closed, g.queues[r]
 	if q == nil && !closed {
@@ -349,7 +353,7 @@ func (g *Gateway) dispatchOne(r route, m Message) (Fanout, error) {
 	g.mu.Unlock()
 
 	if q != nil {
-		err := q.push(m)
+		err := q.pushWait(m, wait)
 		return fanoutOf(err), err
 	}
 	// Too large is about the message alone, so it is refused even with no subscriber.
@@ -366,7 +370,7 @@ func (g *Gateway) dispatchOne(r route, m Message) (Fanout, error) {
 }
 
 // dispatchPattern is DispatchFanout of m to the destinations the pattern r matches.
-func (g *Gateway) dispatchPattern(r route, m Message) (Fanout, error) {
+func (g *Gateway) dispatchPattern(r route, m Message, wait *patience) (Fanout, error) {
 	g.mu.Lock()
 	closed := g.closed
 	var queues []*queue
@@ -381,11 +385,9 @@ func (g *Gateway) dispatchPattern(r route, m Message) (Fanout, error) {
 	}
 	var f Fanout
 	var first error
-	for _, q := range queues {
-		m.Destination = q.r.destination
-		err := q.push(m)
+	count := func(err error) {
 		if err == errQueueGone {
-			continue // as if it had gone before the search
+			return // as if it had gone before the search
 		}
 		g.countRefused(err)
 		one := fanoutOf(err)
@@ -394,6 +396,20 @@ func (g *Gateway) dispatchPattern(r route, m Message) (Fanout, error) {
 		if err != nil && first == nil {
 			first = err
 		}
+	}
+	var full []*queue
+	for _, q := range queues {
+		m.Destination = q.r.destination
+		_, err := q.push(m, false)
+		if err == ErrQueueFull && wait.limit > 0 {
+			full = append(full, q)
+			continue
+		}
+		count(err)
+	}
+	for _, q := range full {
+		m.Destination = q.r.destination
+		count(q.pushWait(m, wait))
 	}
 	if f.Queued > 0 {
 		return f, nil

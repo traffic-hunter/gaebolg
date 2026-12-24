@@ -273,6 +273,23 @@ func TestSendToFullQueue(t *testing.T) {
 	checkMessageID(t, f, session, 2)
 }
 
+func TestSendWaitsForAFullQueue(t *testing.T) {
+	addr, g := startGateway(t, Options{}, dispatch.Options{MaxPendingBytes: 10})
+	h := newHolder(t)
+	if _, err := g.Subscribe("", "/orders", h); err != nil {
+		t.Fatal(err)
+	}
+
+	c := dial(t, addr)
+	session := connectAs(c)
+	c.write("SEND\ndestination:/orders\nreceipt:s-1\n\n1234567890\x00")
+	c.expectReceipt("s-1")
+	c.write("SEND\ndestination:/orders\nreceipt:s-2\n\nx\x00")
+	time.Sleep(100 * time.Millisecond) // the SEND most likely waits by now
+	h.release <- struct{}{}
+	checkMessageID(t, c.expectReceipt("s-2"), session, 2)
+}
+
 func TestSendToPausedDestination(t *testing.T) {
 	addr, g := startGateway(t, Options{}, dispatch.Options{})
 	if _, _, err := g.SetPolicy("teamA", "/orders", func(p *dispatch.Policy) error {

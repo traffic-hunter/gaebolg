@@ -24,6 +24,11 @@ import (
 	"github.com/traffic-hunter/gaebolg/internal/dispatch"
 )
 
+// fullQueueWait is how long a SEND waits for room in full queues. A queue drains without
+// waiting for its subscribers, so most need far less. The session reads nothing meanwhile,
+// which slows the sender down.
+const fullQueueWait = time.Second
+
 // handleSend answers a SEND frame: it dispatches the body to the subscribers of the
 // destination and sends the receipt once the message is queued, not once it is delivered.
 // Every SEND gets a message-id, which the receipt or the ERROR frame for it carries, so
@@ -48,7 +53,7 @@ func (s *session) handleSend(f Frame) {
 		ContentType: contentType,
 		Headers:     senderHeaders(f),
 		Body:        f.Body,
-	})
+	}, fullQueueWait)
 	if err != nil {
 		s.sendFailed(f, id, err, group, destination)
 		return
