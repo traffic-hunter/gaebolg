@@ -185,6 +185,7 @@ func (h *Handler) ServeConn(_ context.Context, c Conn) error {
 	s.log = opts.Logger.With("session", s.id, "remote", c.RemoteAddr())
 	defer s.ping.stop()
 	defer s.unsubscribeAll()
+	defer s.warnDropped()
 	defer func() {
 		if s.connected {
 			h.counts.sessions.Add(-1)

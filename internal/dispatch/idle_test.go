@@ -140,7 +140,7 @@ func TestPatternSendAfterTheQueueWentReachesNobody(t *testing.T) {
 		time.Sleep(11 * time.Second)
 		synctest.Wait()
 
-		f, err := g.DispatchFanout(Message{Destination: "/orders/*"})
+		f, err := g.DispatchFanout(Message{Destination: "/orders/*"}, 0)
 		if f != (Fanout{}) || err != nil {
 			t.Fatalf("DispatchFanout returned %+v, %v; want no queue and no error", f, err)
 		}
@@ -168,7 +168,7 @@ func TestPatternSendSkipsAQueueThatIsGone(t *testing.T) {
 	for !q.closeIdle() {
 		time.Sleep(time.Millisecond)
 	}
-	f, err := g.DispatchFanout(Message{Destination: "/orders/*"})
+	f, err := g.DispatchFanout(Message{Destination: "/orders/*"}, 0)
 	if f != (Fanout{Queued: 1}) || err != nil {
 		t.Fatalf("DispatchFanout returned %+v, %v; want one queue and no error", f, err)
 	}
@@ -183,7 +183,7 @@ func TestPatternSendSkipsAQueueThatIsGone(t *testing.T) {
 func TestQueueWithAMessageIsNotIdle(t *testing.T) {
 	g := NewGateway(Options{})
 	q := newQueue(route{DefaultGroup, "/orders/a"}, Policy{}, time.Minute, &g.counts)
-	if err := q.push(Message{}); err != nil {
+	if _, err := q.push(Message{}, false); err != nil {
 		t.Fatal(err)
 	}
 	if q.closeIdle() {
@@ -193,7 +193,7 @@ func TestQueueWithAMessageIsNotIdle(t *testing.T) {
 	if !q.closeIdle() {
 		t.Fatal("did not close an empty queue")
 	}
-	if err := q.push(Message{}); err != errQueueGone {
+	if _, err := q.push(Message{}, false); err != errQueueGone {
 		t.Fatalf("push to the closed queue returned %v, want errQueueGone", err)
 	}
 	if q.closeIdle() {
@@ -240,7 +240,7 @@ func TestIdleQueuesLoseNothingWhileInUse(t *testing.T) {
 				default:
 				}
 				subscribe(t, g, "", destination, skipper{}).Cancel()
-				_, _ = g.DispatchFanout(Message{Destination: "/payments/*"})
+				_, _ = g.DispatchFanout(Message{Destination: "/payments/*"}, 0)
 			}
 		})
 	}
@@ -250,7 +250,7 @@ func TestIdleQueuesLoseNothingWhileInUse(t *testing.T) {
 		wg.Go(func() {
 			destination := fmt.Sprintf("/orders/%d", i)
 			for n := range uint64(messages) {
-				f, err := g.DispatchFanout(Message{Destination: destination, Body: binary.BigEndian.AppendUint64(nil, n)})
+				f, err := g.DispatchFanout(Message{Destination: destination, Body: binary.BigEndian.AppendUint64(nil, n)}, 0)
 				if err != nil || f.Queued != 1 {
 					t.Errorf("DispatchFanout returned %+v, %v; want one queue", f, err)
 					return

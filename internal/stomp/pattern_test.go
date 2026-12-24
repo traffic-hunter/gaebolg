@@ -162,10 +162,10 @@ func TestPatternSendRefusedByEveryQueue(t *testing.T) {
 
 	pub := dial(t, addr)
 	session := connectAs(pub)
-	pub.write("SEND\ndestination:/orders/*\n\nhello\x00")
-	f := pub.expectError("1001 Queue paused",
-		"Dispatcher queue refused the message. group=default, destination=/orders/*, reason=PAUSED")
-	checkMessageID(t, f, session, 1)
+	// No queue took the first, so it has no receipt.
+	pub.write("SEND\ndestination:/orders/*\nreceipt:s-1\n\nhello\x00")
+	pub.write("SEND\ndestination:/payments/*\nreceipt:s-2\n\nhello\x00")
+	checkMessageID(t, pub.expectReceipt("s-2"), session, 2)
 }
 
 func TestReceiptOfASendToOneDestinationHasNoCounts(t *testing.T) {

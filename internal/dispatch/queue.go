@@ -39,9 +39,10 @@ type queue struct {
 	maxBytes     int // 0 is no limit
 	resumeBytes  int
 	pending      []Message
-	messages     int  // messages not yet given to every subscriber
-	pendingBytes int  // size of those messages
-	full         bool // refusing messages until pendingBytes falls to resumeBytes
+	messages     int           // messages not yet given to every subscriber
+	pendingBytes int           // size of those messages
+	full         bool          // refusing messages until pendingBytes falls to resumeBytes
+	room         chan struct{} // closed when a refused message may fit; nil while nobody waits
 	// Replaced on every change and never changed in place, so run can go through the
 	// slice it read after it lets go of mu.
 	subs   []*Subscription
@@ -64,29 +65,70 @@ func newQueue(r route, p Policy, idleTimeout time.Duration, counts *counters) *q
 	}
 }
 
+// patience is how long one Dispatch waits for full queues, all of them together. Its time
+// starts with the first wait, so a Dispatch that finds room makes no timer.
+type patience struct {
+	limit time.Duration // 0 or less does not wait
+	timer *time.Timer
+	over  bool
+}
+
+func (p *patience) stop() {
+	if p.timer != nil {
+		p.timer.Stop()
+	}
+}
+
+// pushWait is push that waits for room in a full queue as long as p allows. When there is
+// room, every sender that waits tries again, in no order.
+func (q *queue) pushWait(m Message, p *patience) error {
+	for {
+		room, err := q.push(m, p.limit > 0 && !p.over)
+		if room == nil {
+			return err
+		}
+		if p.timer == nil {
+			p.timer = time.NewTimer(p.limit)
+		}
+		select {
+		case <-room:
+		case <-q.done:
+		case <-p.timer.C:
+			p.over = true
+		}
+	}
+}
+
 // push adds m to the queue, or returns ErrMessageTooLarge, ErrPaused or ErrQueueFull, or
-// errQueueGone when the queue is closed.
-func (q *queue) push(m Message) error {
+// errQueueGone when the queue is closed. With wait, a full queue also returns a channel
+// that is closed when m may fit.
+func (q *queue) push(m Message, wait bool) (room <-chan struct{}, err error) {
 	size := m.size()
 	q.mu.Lock()
 	if q.closed {
 		q.mu.Unlock()
-		return errQueueGone
+		return nil, errQueueGone
 	}
 	if q.maxBytes > 0 && size > q.maxBytes {
 		q.mu.Unlock()
-		return ErrMessageTooLarge
+		return nil, ErrMessageTooLarge
 	}
 	if q.paused {
 		q.mu.Unlock()
-		return ErrPaused
+		return nil, ErrPaused
 	}
 	if q.maxBytes > 0 && (q.full || q.pendingBytes+size > q.maxBytes) {
 		// A queue that already holds no more than resumeBytes refuses only m and does not
 		// turn full.
 		q.full = q.pendingBytes > q.resumeBytes
+		if wait {
+			if q.room == nil {
+				q.room = make(chan struct{})
+			}
+			room = q.room
+		}
 		q.mu.Unlock()
-		return ErrQueueFull
+		return room, ErrQueueFull
 	}
 	q.pending = append(q.pending, m)
 	q.messages++
@@ -99,7 +141,25 @@ func (q *queue) push(m Message) error {
 	case q.wake <- struct{}{}:
 	default:
 	}
-	return nil
+	return nil, nil
+}
+
+// retryLocked has the senders that wait for room try again. q.mu must be held.
+func (q *queue) retryLocked() {
+	if q.room != nil {
+		close(q.room)
+		q.room = nil
+	}
+}
+
+// drainedLocked lets messages in again if the queue has drained far enough. q.mu must be
+// held.
+func (q *queue) drainedLocked() {
+	if q.full && q.pendingBytes > q.resumeBytes {
+		return
+	}
+	q.full = false
+	q.retryLocked()
 }
 
 // release gives back the n bytes of a message every subscriber now has.
@@ -108,9 +168,7 @@ func (q *queue) release(n int) {
 	defer q.mu.Unlock()
 	q.messages--
 	q.pendingBytes -= n
-	if q.full && q.pendingBytes <= q.resumeBytes {
-		q.full = false
-	}
+	q.drainedLocked()
 }
 
 // policy returns the policy the queue runs by.
@@ -132,6 +190,7 @@ func (q *queue) setPolicy(p Policy) {
 	case q.pendingBytes > q.maxBytes:
 		q.full = true
 	}
+	q.retryLocked()
 }
 
 // purge drops the messages run has not taken up yet and returns how many it dropped and
@@ -145,9 +204,7 @@ func (q *queue) purge() (messages, bytes int) {
 	q.pending = nil
 	q.messages -= messages
 	q.pendingBytes -= bytes
-	if q.full && q.pendingBytes <= q.resumeBytes {
-		q.full = false
-	}
+	q.drainedLocked()
 	q.mu.Unlock()
 
 	q.counts.purged.Add(uint64(messages))

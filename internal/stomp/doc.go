@@ -41,5 +41,8 @@
 // messages of every destination it matches, each MESSAGE frame naming its own destination.
 // A SEND to a pattern reaches every destination that has a queue and matches it; its
 // receipt carries queued and refused headers, the number of queues that took the message
-// and that refused it, and it gets an ERROR frame only when every queue refused it.
+// and that refused it.
+//
+// A SEND waits up to a second for room in a full queue. A message that only full or paused
+// queues refuse is dropped: it gets no receipt, and the client stays connected.
 package stomp

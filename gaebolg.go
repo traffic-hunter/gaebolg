@@ -108,7 +108,9 @@ type Config struct {
 
 	// MaxPendingBytes is the most message bytes, bodies and the headers passed on with
 	// them, the queue of one destination holds while its subscribers have not yet been
-	// handed them. A SEND that does not fit gets an ERROR frame. The default, 0, is no limit.
+	// handed them. A SEND that does not fit waits up to a second for room, and then its
+	// message is dropped without a receipt. A message larger than the limit gets an ERROR
+	// frame. The default, 0, is no limit.
 	MaxPendingBytes int
 
 	// ResumePendingBytes applies with MaxPendingBytes: a queue that ran full refuses every

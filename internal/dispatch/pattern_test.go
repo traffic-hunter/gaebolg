@@ -186,6 +186,21 @@ func TestPatternSendFailsWhenEveryQueueRefusesIt(t *testing.T) {
 	}
 }
 
+// A message that is too large for some queues may still reach the others later, so the error
+// that passes is the one to report.
+func TestPatternSendReportsARefusalThatPasses(t *testing.T) {
+	g := NewGateway(Options{})
+	for _, destination := range []string{"/orders/a", "/orders/b", "/orders/c"} {
+		subscribe(t, g, "", destination, newRecorder())
+		setPolicy(t, g, destination, limit(10, 5))
+	}
+	m := Message{Destination: "/orders/*", Body: make([]byte, 11)}
+	wantDispatchError(t, g, m, ErrMessageTooLarge)
+
+	setPolicy(t, g, "/orders/b", func(p *Policy) { *p = Policy{Paused: true} })
+	wantDispatchError(t, g, m, ErrPaused)
+}
+
 func TestFanoutCountsTheQueues(t *testing.T) {
 	g := NewGateway(Options{})
 	subscribe(t, g, "", "/orders/a", newRecorder())
@@ -203,13 +218,13 @@ func TestFanoutCountsTheQueues(t *testing.T) {
 		{"/payments", Fanout{}},
 	}
 	for _, tc := range cases {
-		got, err := g.DispatchFanout(Message{Destination: tc.destination})
+		got, err := g.DispatchFanout(Message{Destination: tc.destination}, 0)
 		if err != nil || got != tc.want {
 			t.Errorf("DispatchFanout to %s = %+v, %v, want %+v, nil", tc.destination, got, err, tc.want)
 		}
 	}
 
-	got, err := g.DispatchFanout(Message{Destination: "/orders/c"})
+	got, err := g.DispatchFanout(Message{Destination: "/orders/c"}, 0)
 	if !errors.Is(err, ErrPaused) || got != (Fanout{Refused: 1}) {
 		t.Errorf("DispatchFanout to a paused queue = %+v, %v, want {Refused:1}, ErrPaused", got, err)
 	}

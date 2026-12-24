@@ -55,9 +55,9 @@ func queueCommand(stdin io.Reader, stdout io.Writer, g *globals) *cobra.Command 
 		Args: cobra.NoArgs,
 	}
 	cmd.AddCommand(queueListCommand(stdout, g))
-	cmd.AddCommand(queueChangeCommand(stdout, g, actionPause, "Refuse every message sent to a destination",
-		"Refuse every message sent to a destination: each SEND gets an ERROR frame, 1001\n"+
-			"Queue paused. The queue still delivers what it holds."))
+	cmd.AddCommand(queueChangeCommand(stdout, g, actionPause, "Drop every message sent to a destination",
+		"Drop every message sent to a destination. Its senders stay connected but get no\n"+
+			"receipts. The queue still delivers what it holds."))
 	cmd.AddCommand(queueChangeCommand(stdout, g, actionResume, "Take messages for a paused destination again", ""))
 	cmd.AddCommand(queueLimitCommand(stdout, g))
 	cmd.AddCommand(queueChangeCommand(stdout, g, actionReset, "Put a destination back on the server's settings",
