@@ -149,6 +149,7 @@ type Server struct {
 	monitor     *http.Server // nil without a MonitorAddr
 	startedAt   time.Time
 	log         *slog.Logger
+	about       []any          // what the log says of the server once it listens
 	level       *slog.LevelVar // nil when the log level is fixed
 
 	settingsMu sync.Mutex // runs one UpdateSettings at a time
@@ -219,7 +220,9 @@ func New(cfg Config) (*Server, error) {
 		monitorAddr: cfg.MonitorAddr,
 		startedAt:   time.Now(),
 		log:         cfg.Logger,
-		level:       cfg.LogLevel,
+		about: []any{"websocket-path", cfg.WebSocketPath, "tls", cfg.TLSConfig != nil,
+			"auth", cfg.Authenticate != nil},
+		level: cfg.LogLevel,
 	}
 	if cfg.MonitorAddr != "" {
 		s.monitor = &http.Server{
@@ -236,8 +239,9 @@ func New(cfg Config) (*Server, error) {
 }
 
 // ListenAndServe listens on the configured address, and on the monitor address if there is
-// one, and serves until the server stops. It always returns an error: ErrServerClosed after
-// Shutdown, and otherwise the error that stopped it.
+// one, and serves until the server stops. It logs both addresses once they are open. It
+// always returns an error: ErrServerClosed after Shutdown, and otherwise the error that
+// stopped it.
 func (s *Server) ListenAndServe() error {
 	if s.closed.Load() {
 		return ErrServerClosed
@@ -246,14 +250,17 @@ func (s *Server) ListenAndServe() error {
 	if err != nil {
 		return err
 	}
+	monitorAddr := ""
 	if s.monitor != nil {
 		mln, err := net.Listen("tcp", s.monitorAddr)
 		if err != nil {
 			ln.Close()
 			return fmt.Errorf("gaebolg: monitor: %w", err)
 		}
+		monitorAddr = mln.Addr().String()
 		go s.serveMonitor(mln)
 	}
+	s.log.Info("listening", append([]any{"addr", ln.Addr().String(), "monitor", monitorAddr}, s.about...)...)
 	return s.serve(ln)
 }
 

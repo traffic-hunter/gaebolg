@@ -17,11 +17,12 @@
 // Usage:
 //
 //	gaebolg [-config file] [-addr host:port] [-websocket-path /path] [-banner=false]
+//	gaebolg -version
 //
 // -config reads the settings from a YAML file; see package internal/config for its keys.
 // -addr and -websocket-path, when given, win over the file. With a WebSocket path, clients
 // speak STOMP over WebSocket and upgrade at that path. -banner=false leaves out the
-// banner printed at start.
+// banner printed at start. -version prints the version and exits.
 //
 // GAEBOLG_AUTH_LOGIN and GAEBOLG_AUTH_PASSCODE, when set, are the login and passcode a
 // client must CONNECT with, and GAEBOLG_MONITOR_TOKEN is the token of the monitor. They win
@@ -46,12 +47,19 @@ import (
 	"github.com/traffic-hunter/gaebolg/internal/config"
 )
 
+// errVersion is what settings returns for -version.
+var errVersion = errors.New("the version was asked for")
+
 // shutdownTimeout is how long the connections get to finish once a signal arrives.
 const shutdownTimeout = 10 * time.Second
 
 func main() {
 	cfg, showBanner, err := settings(os.Args[1:])
 	if errors.Is(err, flag.ErrHelp) {
+		return
+	}
+	if errors.Is(err, errVersion) {
+		fmt.Println("gaebolg", version())
 		return
 	}
 	if err != nil {
@@ -82,8 +90,6 @@ func main() {
 		stopped <- srv.Shutdown(ctx)
 	}()
 
-	slog.Info("listening", "addr", cfg.Addr, "websocket-path", cfg.WebSocketPath, "tls", cfg.TLSConfig != nil,
-		"auth", cfg.Authenticate != nil, "monitor", cfg.MonitorAddr)
 	if err := srv.ListenAndServe(); !errors.Is(err, gaebolg.ErrServerClosed) {
 		slog.Error("stopped serving", "err", err)
 		os.Exit(1)
@@ -102,8 +108,12 @@ func settings(args []string) (gaebolg.Config, bool, error) {
 	addr := fs.String("addr", ":61613", "TCP address to listen on")
 	wsPath := fs.String("websocket-path", "", "serve STOMP over WebSocket at this path instead of plain TCP")
 	showBanner := fs.Bool("banner", true, "print the banner at start")
+	showVersion := fs.Bool("version", false, "print the version and exit")
 	if err := fs.Parse(args); err != nil {
 		return gaebolg.Config{}, false, err
+	}
+	if *showVersion {
+		return gaebolg.Config{}, false, errVersion
 	}
 	if fs.NArg() > 0 {
 		return gaebolg.Config{}, false, fmt.Errorf("unexpected argument %q", fs.Arg(0))
@@ -128,9 +138,5 @@ func settings(args []string) (gaebolg.Config, bool, error) {
 			cfg.WebSocketPath = *wsPath
 		}
 	})
-	// The flag's default is the server's, and having it here puts the address in the log.
-	if cfg.Addr == "" {
-		cfg.Addr = *addr
-	}
 	return cfg, *showBanner, nil
 }

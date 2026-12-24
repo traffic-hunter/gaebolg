@@ -33,6 +33,9 @@ checksum database keep the first content they saw, so a moved tag breaks
 1. Merge a pull request that prepares the documents: the status note in
    [`README.md`](README.md), the supported versions in
    [`SECURITY.md`](SECURITY.md), and [`ROADMAP.md`](ROADMAP.md).
+   Raise the `go` line of `go.mod` and `cli/go.mod` to the newest patch version
+   of Go in the same pull request. The released binaries are built with that
+   version and carry its security fixes.
 
 2. Wait for CI to pass on `main`, then tag that commit and push both tags at
    once:
@@ -65,12 +68,8 @@ workflow, the images, or the wire behavior.
 
 ## The first release
 
-- The repository must be public before the first tag that others should use.
-  Until then `go install` and the downloads work only for members.
-- Release candidate tags pushed while the repository is private may be deleted
-  before it becomes public, since the Go module proxy has not seen them.
-- GitHub creates each container package as private. After the first push, make
-  both public under the package's settings.
+GitHub creates each container package as private. After the first push, make
+both public under the package's settings.
 
 ## When something goes wrong
 

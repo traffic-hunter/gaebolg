@@ -36,7 +36,7 @@ func TestSettings(t *testing.T) {
 		addr   string
 		wsPath string
 	}{
-		{"no file and no flags", nil, ":61613", ""},
+		{"no file and no flags", nil, "", ""}, // the server's defaults
 		{"flags alone", []string{"-addr", ":7001", "-websocket-path", "/ws"}, ":7001", "/ws"},
 		{"the file alone", []string{"-config", path}, ":7000", "/stomp"},
 		{"a flag over the file", []string{"-config", path, "-addr", ":7001"}, ":7001", "/stomp"},
@@ -63,6 +63,19 @@ func TestSettings(t *testing.T) {
 	}
 	if cfg.ConnectTimeout != 3*time.Second {
 		t.Errorf("ConnectTimeout %v, want the file's 3s", cfg.ConnectTimeout)
+	}
+}
+
+func TestVersionFlag(t *testing.T) {
+	missing := filepath.Join(t.TempDir(), "missing.yml")
+	for _, args := range [][]string{
+		{"-version"},
+		{"--version"},
+		{"-config", missing, "-version"}, // the settings are not read
+	} {
+		if _, _, err := settings(args); !errors.Is(err, errVersion) {
+			t.Errorf("%v: got %v, want errVersion", args, err)
+		}
 	}
 }
 

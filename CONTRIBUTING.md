@@ -82,8 +82,16 @@ go test -race ./...
 
 `gofmt -l .` must print nothing. Run `gofmt -w` on the files it lists.
 
-The command-line tool under `cli/` is a module of its own, which `./...` at the
-root leaves out. The `Build and test the CLI` job runs the same commands in it:
+Run the server from its source with the example settings, which hold the
+defaults:
+
+```bash
+go run ./cmd/gaebolg -config gaebolg.example.yml
+```
+
+The command-line tool under `cli/` is a module of its own, so the server does
+not carry its dependencies, and `./...` at the root leaves it out. The
+`Build and test the CLI` job runs the same commands in it:
 
 ```bash
 cd cli
@@ -127,8 +135,9 @@ go test -run='^$' -fuzz=FuzzHeaderEscape -fuzztime=30s ./internal/stomp
 
 ## Compatibility
 
-Gaebolg has no releases and makes no compatibility promise yet. Everything
-under `internal/` can change at any time.
+While the major version is 0, a minor version may change the settings or the Go
+API; [`RELEASING.md`](RELEASING.md) has the rules. Everything under `internal/`
+can change at any time.
 
 What a STOMP client sees is the contract that matters now: frames, headers,
 error codes, receipts, and default values. Treat a change to any of them as a
