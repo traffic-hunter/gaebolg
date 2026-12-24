@@ -14,9 +14,9 @@ Use Gaebolg for notifications, chat-style messaging, telemetry fanout, and live
 interaction backends where messages can be handled in memory. Gaebolg is not an
 in-process event bus or a durable broker replacement.
 
-> **Work in progress:** Gaebolg delivers STOMP messages over TCP, TLS, and
-> WebSocket, and reads its settings from a YAML file. There are no releases
-> yet.
+> **Early versions:** while the major version is 0, a minor version may change
+> the settings or the Go API, and its release notes say so. What clients see on
+> the wire does not change; see [Project Scope](#project-scope).
 
 ## Why Gaebolg?
 
@@ -41,6 +41,74 @@ copy.
 Do not choose Gaebolg when a message has to survive a restart, be replayed, or
 reach a client that was offline when it was sent. A durable broker such as
 Kafka or RabbitMQ is made for that.
+
+## Getting Started
+
+### Install
+
+Pick one:
+
+- **A binary.** [Releases](https://github.com/traffic-hunter/gaebolg/releases)
+  have archives of `gaebolg`, the server, and `gaebolg-cli`, the command-line
+  tool, for Linux, macOS, and Windows, with their checksums in `SHA256SUMS`.
+  The macOS binaries are not signed, so macOS stops one that a browser
+  downloaded; `go install` avoids that.
+- **Docker**, for Linux on amd64 and arm64:
+
+  ```bash
+  docker run --rm -p 61613:61613 ghcr.io/traffic-hunter/gaebolg:latest
+  ```
+
+- **Go**, 1.26 or newer:
+
+  ```bash
+  go install github.com/traffic-hunter/gaebolg/cmd/gaebolg@latest
+  go install github.com/traffic-hunter/gaebolg/cli/cmd/gaebolg-cli@latest
+  ```
+
+### Run
+
+The server needs no settings. It listens for STOMP over TCP on port 61613:
+
+```bash
+gaebolg
+```
+
+Any STOMP 1.2 client can connect. Without one at hand, `nc` will do. Subscribe
+in one terminal:
+
+```bash
+(printf 'CONNECT\naccept-version:1.2\nhost:localhost\n\n\0'
+ printf 'SUBSCRIBE\nid:0\ndestination:/orders/*\n\n\0'; cat) | nc localhost 61613
+```
+
+And send in another. The first one prints a MESSAGE frame with `hello`:
+
+```bash
+(printf 'CONNECT\naccept-version:1.2\nhost:localhost\n\n\0'
+ printf 'SEND\ndestination:/orders/created\n\nhello\0'; sleep 1) | nc localhost 61613
+```
+
+### Settings
+
+A settings file changes the defaults, switches from TCP to WebSocket, and turns
+on TLS, a [login](#login), and the [monitor](#monitoring), which are off
+otherwise. [`gaebolg.example.yml`](gaebolg.example.yml), which is in the
+server's archives too, lists every setting. Copy it, change what you need, and
+start the server with it:
+
+```bash
+gaebolg -config gaebolg.yml
+```
+
+The image reads the file from wherever it is mounted:
+
+```bash
+docker run --rm -p 61613:61613 -v "$PWD/gaebolg.yml:/gaebolg.yml:ro" \
+  ghcr.io/traffic-hunter/gaebolg:latest -config /gaebolg.yml
+```
+
+`gaebolg -help` lists the flags, and `gaebolg -version` prints the version.
 
 ## Delivery Guarantees
 
@@ -162,7 +230,7 @@ The server reads them from its environment, so a secret store or an
 orchestrator can hand them over:
 
 ```bash
-GAEBOLG_AUTH_LOGIN=app GAEBOLG_AUTH_PASSCODE=<passcode> go run ./cmd/gaebolg
+GAEBOLG_AUTH_LOGIN=app GAEBOLG_AUTH_PASSCODE=<passcode> gaebolg
 ```
 
 They can also stand in the settings file. A variable wins over its key, so the
@@ -184,33 +252,11 @@ destination. A Go program that embeds the server can check logins in its own
 way with `Config.Authenticate`. STOMP sends the passcode as plain text, so use
 TLS wherever the network is not trusted.
 
-## Support
-
-- Report bugs and request features through
-  [GitHub Issues](https://github.com/traffic-hunter/gaebolg/issues).
-- Use an issue to discuss a proposed contribution before starting a large
-  change.
-
-## Development
-
-Requirements:
-
-- Go 1.26+
-
-```bash
-go build ./...
-go test ./...
-(cd cli && go test ./...)
-```
-
-Run the server with the example settings, which hold the defaults:
-
-```bash
-go run ./cmd/gaebolg -config gaebolg.example.yml
-```
+## Monitoring
 
 With a `monitor:` block in the settings, the server also serves its state as
-JSON over HTTP, on `127.0.0.1:7777` unless the block names another address:
+JSON over HTTP, on `127.0.0.1:7777` unless the block names another address. In
+a container it has to, such as `:7777`, to be reached from outside:
 
 ```bash
 curl -H "Authorization: Bearer <token>" http://127.0.0.1:7777/monitor/snapshot
@@ -243,19 +289,17 @@ curl -X POST -H "Authorization: Bearer <token>" \
   'http://127.0.0.1:7777/monitor/queues/purge?destination=/orders&group=team-a'
 ```
 
-`gaebolg-cli` shows the same state in a terminal. It is a Go module of its own
-under [`cli/`](cli), so the server does not carry its dependencies:
+`gaebolg-cli` shows the same state in a terminal:
 
 ```bash
-cd cli
 export GAEBOLG_MONITOR_TOKEN=<token>
-go run ./cmd/gaebolg-cli                       # menu: dashboard, queues, settings
-go run ./cmd/gaebolg-cli monitor --view queues # dashboard, refreshed every second
-go run ./cmd/gaebolg-cli queue list --group default
-go run ./cmd/gaebolg-cli queue pause /orders --group team-a
-go run ./cmd/gaebolg-cli queue limit /orders --max-pending-bytes 65536
-go run ./cmd/gaebolg-cli queue purge /orders --yes
-go run ./cmd/gaebolg-cli settings set --log-level debug --max-subscriptions 500
+gaebolg-cli                       # menu: dashboard, queues, settings
+gaebolg-cli monitor --view queues # dashboard, refreshed every second
+gaebolg-cli queue list --group default
+gaebolg-cli queue pause /orders --group team-a
+gaebolg-cli queue limit /orders --max-pending-bytes 65536
+gaebolg-cli queue purge /orders --yes
+gaebolg-cli settings set --log-level debug --max-subscriptions 500
 ```
 
 The dashboard has three views: `overview` (connections, sessions, message
@@ -268,6 +312,34 @@ change, and `settings set` changes those whose flags are given. `queue pause`,
 it drops anything, or needs `--yes` outside a terminal. The token can
 also be given with `--token`, though the environment keeps it out of the
 process list.
+
+## Support
+
+- Report bugs and request features through
+  [GitHub Issues](https://github.com/traffic-hunter/gaebolg/issues).
+- Use an issue to discuss a proposed contribution before starting a large
+  change.
+
+## Development
+
+Requirements:
+
+- Go 1.26+
+
+```bash
+go build ./...
+go test ./...
+(cd cli && go test ./...)
+```
+
+`gaebolg-cli` is a Go module of its own under [`cli/`](cli), so the server does
+not carry its dependencies.
+
+Run the server with the example settings, which hold the defaults:
+
+```bash
+go run ./cmd/gaebolg -config gaebolg.example.yml
+```
 
 Project policies and direction:
 

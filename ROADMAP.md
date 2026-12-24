@@ -49,11 +49,7 @@ delivery asks of the client.
 
 - A native Go client.
 
-## Toward a first release
-
-Before a first release, Gaebolg should serve STOMP over TCP, TLS, and
-WebSocket, pass tests that run existing STOMP clients against it, and have a
-documented configuration and a repeatable release process.
+## Not planned
 
 Durable storage, clustering, and replicated delivery are not commitments in
 this roadmap. Proposals for these areas should begin with a design discussion

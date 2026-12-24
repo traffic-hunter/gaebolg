@@ -127,8 +127,9 @@ go test -run='^$' -fuzz=FuzzHeaderEscape -fuzztime=30s ./internal/stomp
 
 ## Compatibility
 
-Gaebolg has no releases and makes no compatibility promise yet. Everything
-under `internal/` can change at any time.
+While the major version is 0, a minor version may change the settings or the Go
+API; [`RELEASING.md`](RELEASING.md) has the rules. Everything under `internal/`
+can change at any time.
 
 What a STOMP client sees is the contract that matters now: frames, headers,
 error codes, receipts, and default values. Treat a change to any of them as a

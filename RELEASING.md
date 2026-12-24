@@ -68,12 +68,8 @@ workflow, the images, or the wire behavior.
 
 ## The first release
 
-- The repository must be public before the first tag that others should use.
-  Until then `go install` and the downloads work only for members.
-- Release candidate tags pushed while the repository is private may be deleted
-  before it becomes public, since the Go module proxy has not seen them.
-- GitHub creates each container package as private. After the first push, make
-  both public under the package's settings.
+GitHub creates each container package as private. After the first push, make
+both public under the package's settings.
 
 ## When something goes wrong
 
